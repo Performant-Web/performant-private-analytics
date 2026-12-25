@@ -141,4 +141,57 @@ class AnalyticsScreenTest extends WP_UnitTestCase {
 		AnalyticsScreen::enqueue( $hook );
 		$this->assertTrue( wp_style_is( 'perfanalytics-admin', 'enqueued' ) );
 	}
+
+	private function render_with( array $get ): string {
+		$_GET = $get;
+		ob_start();
+		AnalyticsScreen::render();
+		return (string) ob_get_clean();
+	}
+
+	public function test_show_more_appears_with_over_twenty_paths_and_page_two_lists_the_rest(): void {
+		AnalyticsFixture::seed_large( 0.0005 ); // 25 paths.
+		$first = $this->list_html( $this->render( '90d' ), 'Top pages' );
+		$this->assertSame( 20, substr_count( $first, '<tr><td>' ) );
+		$this->assertStringContainsString( 'Show more', $this->render( '90d' ) );
+		$this->assertStringContainsString( 'pages_page=2', $this->render( '90d' ) );
+
+		$second = $this->render_with(
+			array(
+				'range'      => '90d',
+				'pages_page' => '2',
+			)
+		);
+		$this->assertSame( 25, substr_count( $this->list_html( $second, 'Top pages' ), '<tr><td>' ) );
+		$this->assertStringNotContainsString( 'pages_page=3', $second );
+		$this->assertStringNotContainsString( 'pages_page=', preg_replace( '/pages_page=2/', '', $second ) );
+	}
+
+	public function test_no_show_more_with_twenty_paths(): void {
+		AnalyticsFixture::seed_small();
+		$this->assertStringNotContainsString( 'perfanalytics-more"', preg_replace( '/class="perfanalytics-more-error"/', '', $this->render( '90d' ) ) );
+	}
+
+	public function test_size_line_and_trim_note(): void {
+		AnalyticsFixture::seed_small();
+		$size = ( new Query() )->size();
+		$html = $this->render( '90d' );
+		$this->assertStringContainsString( sprintf( 'Stored: about %s rows, %s', number_format_i18n( $size['rows'] ), size_format( $size['bytes'], 1 ) ), $html );
+		$this->assertStringNotContainsString( 'were removed', $html );
+
+		$state                   = (array) get_option( 'perfanalytics_state', array() );
+		$state['trimmed_before'] = '2025-01-01';
+		update_option( 'perfanalytics_state', $state );
+		$this->assertStringContainsString( 'Views before ' . date_i18n( get_option( 'date_format' ), strtotime( '2025-01-01 12:00:00 UTC' ) ) . ' were removed', $this->render( '7d' ) );
+	}
+
+	public function test_admin_script_is_enqueued_only_on_this_screen(): void {
+		AnalyticsScreen::add_menu();
+		$hook = get_plugin_page_hookname( AnalyticsScreen::SLUG, 'index.php' );
+		wp_dequeue_script( 'perfanalytics-admin' );
+		AnalyticsScreen::enqueue( 'tools.php' );
+		$this->assertFalse( wp_script_is( 'perfanalytics-admin', 'enqueued' ) );
+		AnalyticsScreen::enqueue( $hook );
+		$this->assertTrue( wp_script_is( 'perfanalytics-admin', 'enqueued' ) );
+	}
 }

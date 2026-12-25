@@ -59,6 +59,8 @@ final class AnalyticsScreen {
 			return;
 		}
 		wp_enqueue_style( 'perfanalytics-admin', plugins_url( 'assets/admin.css', PERFANALYTICS_FILE ), array(), PERFANALYTICS_VERSION );
+		wp_enqueue_script( 'perfanalytics-admin', plugins_url( 'assets/admin.js', PERFANALYTICS_FILE ), array( 'wp-api-fetch', 'wp-a11y', 'wp-i18n' ), PERFANALYTICS_VERSION, true );
+		wp_set_script_translations( 'perfanalytics-admin', 'performant-private-analytics' );
 	}
 
 	/**
@@ -154,11 +156,96 @@ final class AnalyticsScreen {
 		}
 		/* translators: %s: number of views. */
 		echo '<p class="perfanalytics-total"><strong>' . esc_html( sprintf( _n( '%s view', '%s views', $total, 'performant-private-analytics' ), number_format_i18n( $total ) ) ) . '</strong></p>';
+		self::size_line( $query );
+		self::trim_note();
 		self::chart( $days, $range );
 		echo '<div class="perfanalytics-lists">';
-		self::list_table( __( 'Top pages', 'performant-private-analytics' ), __( 'Page', 'performant-private-analytics' ), $query->pages( $range['from'], $range['to'], 1, self::TOP ), 'path' );
-		self::list_table( __( 'Top referrers', 'performant-private-analytics' ), __( 'Referrer', 'performant-private-analytics' ), $query->referrers( $range['from'], $range['to'], 1, self::TOP ), 'domain' );
+		$args = array(
+			'range' => '' === $preset ? '30d' : $preset,
+			'from'  => $from,
+			'to'    => $to,
+		);
+		self::top_list( $query, 'pages', $range, $args );
+		self::top_list( $query, 'referrers', $range, $args );
 		echo '</div>';
+	}
+
+	/**
+	 * "Stored: about n rows, x MB", from the engine's estimate.
+	 *
+	 * @param Query $query The query.
+	 */
+	private static function size_line( Query $query ): void {
+		$size = $query->size();
+		if ( is_wp_error( $size ) ) {
+			return;
+		}
+		/* translators: 1: estimated number of rows, 2: size such as 1.2 MB. */
+		echo '<p class="perfanalytics-size">' . esc_html( sprintf( __( 'Stored: about %1$s rows, %2$s', 'performant-private-analytics' ), number_format_i18n( $size['rows'] ), size_format( $size['bytes'], 1 ) ) ) . '</p>';
+	}
+
+	/**
+	 * The note shown after the cleaner removed days to stay under the cap (SPEC §8 F8).
+	 */
+	private static function trim_note(): void {
+		$state = get_option( 'perfanalytics_state', array() );
+		$day   = is_array( $state ) ? (string) ( $state['trimmed_before'] ?? '' ) : '';
+		$time  = 1 === preg_match( '/^\d{4}-\d{2}-\d{2}$/', $day ) ? strtotime( $day . ' 12:00:00 UTC' ) : false;
+		if ( false === $time ) {
+			return;
+		}
+		/* translators: %s: a date. */
+		echo '<p class="perfanalytics-trimmed">' . esc_html( sprintf( __( 'Views before %s were removed to keep the tables under their size limit.', 'performant-private-analytics' ), date_i18n( get_option( 'date_format' ), $time ) ) ) . '</p>';
+	}
+
+	/**
+	 * One top list with its Show more control. Without JavaScript the control is a link to ?{section}_page=n.
+	 *
+	 * @param Query                        $query   The query.
+	 * @param string                       $section pages or referrers.
+	 * @param array{from:string,to:string} $range   The range.
+	 * @param array<string,string>         $args    Range args to keep in links.
+	 */
+	private static function top_list( Query $query, string $section, array $range, array $args ): void {
+		$pages = min( 50, max( 1, (int) self::get( $section . '_page' ) ) );
+		$data  = array();
+		$rows  = array();
+		$more  = false;
+		for ( $n = 1; $n <= $pages; $n++ ) {
+			$data = 'pages' === $section ? $query->pages( $range['from'], $range['to'], $n, self::TOP ) : $query->referrers( $range['from'], $range['to'], $n, self::TOP );
+			if ( is_wp_error( $data ) ) {
+				break;
+			}
+			$rows = array_merge( $rows, $data['rows'] );
+			$more = $data['more'];
+			if ( ! $more ) {
+				break;
+			}
+		}
+		$shown = is_wp_error( $data ) ? $data : array( 'rows' => $rows );
+		$title = 'pages' === $section ? __( 'Top pages', 'performant-private-analytics' ) : __( 'Top referrers', 'performant-private-analytics' );
+		$col   = 'pages' === $section ? __( 'Page', 'performant-private-analytics' ) : __( 'Referrer', 'performant-private-analytics' );
+		echo '<div class="perfanalytics-list" data-section="' . esc_attr( $section ) . '" data-range="' . esc_attr( $args['range'] ) . '" data-from="' . esc_attr( $range['from'] ) . '" data-to="' . esc_attr( $range['to'] ) . '" data-page="' . (int) ceil( count( $rows ) / self::TOP ) . '" data-per-page="' . (int) self::TOP . '" data-other="' . esc_attr( self::label( '(other)' ) ) . '" data-direct="' . esc_attr( self::label( '(direct)' ) ) . '">';
+		self::list_table( $title, $col, $shown, 'pages' === $section ? 'path' : 'domain' );
+		if ( $more ) {
+			$next                       = array_filter( $args, fn( string $v ): bool => '' !== $v );
+			$next[ $section . '_page' ] = (string) ( $pages + 1 );
+			echo '<p><a class="button perfanalytics-more" href="' . esc_url( self::url( $next ) ) . '">' . esc_html__( 'Show more', 'performant-private-analytics' ) . '</a></p>';
+		}
+		echo '<p class="perfanalytics-more-error" role="alert" hidden>' . esc_html__( 'Could not load more rows.', 'performant-private-analytics' ) . '</p>';
+		echo '</div>';
+	}
+
+	/**
+	 * The shown name for the two special values.
+	 *
+	 * @param string $name Stored name.
+	 */
+	private static function label( string $name ): string {
+		if ( '(other)' === $name ) {
+			return __( 'Other pages (over the 50,000-page limit)', 'performant-private-analytics' );
+		}
+		return '(direct)' === $name ? __( 'Direct or unknown', 'performant-private-analytics' ) : $name;
 	}
 
 	/**
@@ -251,12 +338,7 @@ final class AnalyticsScreen {
 			echo '<tr><td colspan="2">' . esc_html__( 'No views in this range.', 'performant-private-analytics' ) . '</td></tr>';
 		} else {
 			foreach ( $data['rows'] as $row ) {
-				$name = (string) $row[ $key ];
-				if ( '(other)' === $name ) {
-					$name = __( 'Other pages (over the 50,000-page limit)', 'performant-private-analytics' );
-				} elseif ( '(direct)' === $name ) {
-					$name = __( 'Direct or unknown', 'performant-private-analytics' );
-				}
+				$name = self::label( (string) $row[ $key ] );
 				echo '<tr><td>' . esc_html( $name ) . '</td><td>' . esc_html( number_format_i18n( (int) $row['views'] ) ) . '</td></tr>';
 			}
 		}
