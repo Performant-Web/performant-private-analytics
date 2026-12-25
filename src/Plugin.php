@@ -37,6 +37,7 @@ final class Plugin {
 		Admin\Status::register();
 		Admin\AnalyticsScreen::register();
 		Admin\Tools::register();
+		Admin\Diagnostics::register();
 		Export\Csv::register();
 
 		/**

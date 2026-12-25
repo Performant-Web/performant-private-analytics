@@ -227,7 +227,7 @@ The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 
   - `POST /performant-private-analytics/v1/clear` and `POST /settings`: `manage_options`, nonce.
   - Export: an admin-post action with `manage_options` and a nonce (a file download).
 - **Hooks for developers:** filters `perfanalytics_view_capability`, `perfanalytics_bot_patterns` (add patterns), `perfanalytics_should_print_beacon` (return false to skip a page); action `perfanalytics_flushed` (rows written).
-- **Admin UI:** one submenu, Dashboard → Analytics (STANDARDS N2), with tabs Overview, Tools (export, clear) and Settings. Overview opens with the status line (STANDARDS §8.1). The chart is a server-rendered SVG bar chart with the data table beside it, no chart library. Empty, loading and error states on every list. Assets load only on this screen.
+- **Admin UI:** one submenu, Dashboard → Analytics (STANDARDS N2), with tabs Overview, Tools (export, clear, copy diagnostics) and Settings. Overview opens with the status line (STANDARDS §8.1). The chart is a server-rendered SVG bar chart with the data table beside it, no chart library. Empty, loading and error states on every list. Assets load only on this screen.
 
 **Component → flows map:**
 
@@ -245,6 +245,7 @@ The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 
 | `src/Admin/AnalyticsScreen`, `Status` | F3, F4 | administrator; editor (no menu) |
 | `src/Export/Csv` | F5 | administrator; subscriber (refused) |
 | `src/Admin/Tools` | F5, F6, F8 | administrator |
+| `src/Admin/Diagnostics` | CORE C8 | administrator |
 
 ## 10. Performance budget
 
