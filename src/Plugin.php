@@ -31,6 +31,7 @@ final class Plugin {
 		Lifecycle::register();
 		Beacon\Printer::register();
 		Collect\HitRoute::register();
+		Aggregate\Flusher::register();
 
 		/**
 		 * Fires once the plugin has booted.
