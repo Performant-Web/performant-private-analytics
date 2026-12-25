@@ -1,0 +1,152 @@
+<?php
+/**
+ * Activation, deactivation, upgrade, new sites.
+ *
+ * @package Performant\PrivateAnalytics
+ */
+
+namespace Performant\PrivateAnalytics\Tests;
+
+use Performant\PrivateAnalytics\Lifecycle;
+use Performant\PrivateAnalytics\Store\Tables;
+use WP_UnitTestCase;
+
+/**
+ * Covers Lifecycle. Real tables (see TablesSchemaTest).
+ */
+class LifecycleTest extends WP_UnitTestCase {
+
+	private const OPTIONS = array( 'perfanalytics_count_logged_in', 'perfanalytics_retention_months', 'perfanalytics_state', 'perfanalytics_db_version' );
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$this->reset();
+	}
+
+	public function tear_down() {
+		$this->reset();
+		parent::tear_down();
+	}
+
+	private function reset(): void {
+		global $wpdb;
+		foreach ( Tables::names() as $name ) {
+			$wpdb->query( "DROP TABLE IF EXISTS {$name}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.DirectDatabaseQuery.NoCaching
+		}
+		foreach ( self::OPTIONS as $option ) {
+			delete_option( $option );
+		}
+		wp_clear_scheduled_hook( 'perfanalytics_flush' );
+		wp_clear_scheduled_hook( 'perfanalytics_cleanup' );
+	}
+
+	private function count_events( string $hook ): int {
+		$n = 0;
+		foreach ( _get_cron_array() as $events ) {
+			$n += isset( $events[ $hook ] ) ? count( $events[ $hook ] ) : 0;
+		}
+		return $n;
+	}
+
+	public function test_activation_creates_options_with_autoload_and_schedules_once() {
+		Lifecycle::activate();
+		Lifecycle::activate();
+
+		$this->assertSame( array(), Tables::verify() );
+		$this->assertSame( '0', get_option( 'perfanalytics_count_logged_in' ) );
+		$this->assertSame( 24, get_option( 'perfanalytics_retention_months' ) );
+		$this->assertSame( Lifecycle::STATE_DEFAULTS, get_option( 'perfanalytics_state' ) );
+		$this->assertSame( Lifecycle::DB_VERSION, get_option( 'perfanalytics_db_version' ) );
+		$this->assertFalse( get_option( 'perfanalytics_keep_data' ) );
+
+		wp_cache_delete( 'alloptions', 'options' );
+		$autoloaded = wp_load_alloptions();
+		$this->assertArrayHasKey( 'perfanalytics_count_logged_in', $autoloaded );
+		foreach ( array( 'perfanalytics_retention_months', 'perfanalytics_state', 'perfanalytics_db_version' ) as $option ) {
+			$this->assertArrayNotHasKey( $option, $autoloaded, $option );
+		}
+
+		$this->assertSame( 1, $this->count_events( 'perfanalytics_flush' ) );
+		$this->assertSame( 1, $this->count_events( 'perfanalytics_cleanup' ) );
+		$this->assertSame( 'perfanalytics_minute', wp_get_schedule( 'perfanalytics_flush' ) );
+		$this->assertSame( 'daily', wp_get_schedule( 'perfanalytics_cleanup' ) );
+	}
+
+	public function test_activation_keeps_an_existing_retention() {
+		update_option( 'perfanalytics_retention_months', 6, false );
+		Lifecycle::activate();
+		$this->assertSame( 6, get_option( 'perfanalytics_retention_months' ) );
+	}
+
+	public function test_deactivation_removes_events_and_keeps_data() {
+		Lifecycle::activate();
+		Lifecycle::deactivate();
+
+		$this->assertSame( 0, $this->count_events( 'perfanalytics_flush' ) );
+		$this->assertSame( 0, $this->count_events( 'perfanalytics_cleanup' ) );
+		$this->assertSame( array(), Tables::verify() );
+		foreach ( self::OPTIONS as $option ) {
+			$this->assertNotFalse( get_option( $option ), $option );
+		}
+	}
+
+	public function test_admin_init_upgrades_when_the_version_is_older() {
+		update_option( 'perfanalytics_db_version', '0', false );
+		Lifecycle::maybe_upgrade();
+		$this->assertSame( array(), Tables::verify() );
+		$this->assertSame( Lifecycle::DB_VERSION, get_option( 'perfanalytics_db_version' ) );
+	}
+
+	public function test_admin_init_with_the_current_version_touches_no_table() {
+		global $wpdb;
+		Lifecycle::activate();
+		get_option( 'perfanalytics_db_version' );
+		$queries = array();
+		$capture = static function ( $query ) use ( &$queries ) {
+			$queries[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $capture );
+		Lifecycle::maybe_upgrade();
+		remove_filter( 'query', $capture );
+
+		$this->assertSame( array(), $queries );
+		foreach ( $queries as $query ) {
+			$this->assertStringNotContainsString( $wpdb->prefix . 'perfanalytics_', $query );
+			$this->assertDoesNotMatchRegularExpression( '/^\s*(CREATE|ALTER|SHOW TABLES)/i', $query );
+		}
+	}
+
+	public function test_network_activation_and_a_new_site() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$first = self::factory()->blog->create();
+		Lifecycle::activate( true );
+		foreach ( array( 1, $first ) as $id ) {
+			switch_to_blog( $id );
+			$this->assertSame( array(), Tables::verify(), "site {$id}" );
+			$this->assertSame( 1, $this->count_events( 'perfanalytics_flush' ) );
+			restore_current_blog();
+		}
+
+		// The plugin is network-active for the new site's hook.
+		add_filter(
+			'pre_site_option_active_sitewide_plugins',
+			static fn() => array( plugin_basename( PERFANALYTICS_FILE ) => time() )
+		);
+		$second = self::factory()->blog->create();
+		switch_to_blog( $second );
+		$this->assertSame( array(), Tables::verify() );
+		$this->assertSame( 1, $this->count_events( 'perfanalytics_flush' ) );
+		restore_current_blog();
+
+		foreach ( array( $first, $second ) as $id ) {
+			switch_to_blog( $id );
+			$this->reset();
+			restore_current_blog();
+		}
+	}
+}

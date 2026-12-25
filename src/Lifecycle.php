@@ -1,0 +1,196 @@
+<?php
+/**
+ * Activation, deactivation, upgrades and new sites.
+ *
+ * @package Performant\PrivateAnalytics
+ */
+
+namespace Performant\PrivateAnalytics;
+
+use Performant\PrivateAnalytics\Store\Tables;
+use WP_Site;
+
+/**
+ * CORE C12. Everything here is idempotent; nothing runs on a public request except the cron_schedules filter.
+ */
+final class Lifecycle {
+
+	/**
+	 * Schema version the code expects. Bump it and add a migration.
+	 */
+	public const DB_VERSION = '1';
+
+	/**
+	 * Empty value of the perfanalytics_state option.
+	 */
+	public const STATE_DEFAULTS = array(
+		'last_flush'     => 0,
+		'last_error'     => '',
+		'dropped'        => 0,
+		'trimmed_before' => '',
+	);
+
+	/**
+	 * Our cron events and their recurrence.
+	 */
+	private const EVENTS = array(
+		'perfanalytics_flush'   => 'perfanalytics_minute',
+		'perfanalytics_cleanup' => 'daily',
+	);
+
+	/**
+	 * Hook the pieces that run outside activation.
+	 */
+	public static function register(): void {
+		add_filter( 'cron_schedules', array( self::class, 'add_schedule' ) ); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected, WordPress.WP.CronInterval.CronSchedulesInterval -- Every minute on purpose (SPEC §9).
+		add_action( 'admin_init', array( self::class, 'maybe_upgrade' ) );
+		add_action( 'wp_initialize_site', array( self::class, 'initialize_site' ) );
+	}
+
+	/**
+	 * Add the every-minute interval.
+	 *
+	 * @param array<string,array{interval:int,display:string}> $schedules Existing schedules.
+	 * @return array<string,array{interval:int,display:string}>
+	 */
+	public static function add_schedule( $schedules ): array {
+		$schedules['perfanalytics_minute'] = array(
+			'interval' => 60, // phpcs:ignore WordPress.WP.CronInterval.CronSchedulesInterval -- Every minute on purpose (SPEC §9).
+			'display'  => __( 'Every minute', 'performant-private-analytics' ),
+		);
+		return $schedules;
+	}
+
+	/**
+	 * Activation hook.
+	 *
+	 * @param bool $network_wide Whether activated for the whole network.
+	 */
+	public static function activate( $network_wide = false ): void {
+		add_filter( 'cron_schedules', array( self::class, 'add_schedule' ) ); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected, WordPress.WP.CronInterval.CronSchedulesInterval
+		if ( $network_wide && is_multisite() ) {
+			self::for_each_site( array( self::class, 'install_site' ) );
+			return;
+		}
+		self::install_site();
+	}
+
+	/**
+	 * Deactivation hook: stop the events, keep everything else.
+	 *
+	 * @param bool $network_wide Whether deactivated for the whole network.
+	 */
+	public static function deactivate( $network_wide = false ): void {
+		if ( $network_wide && is_multisite() ) {
+			self::for_each_site( array( self::class, 'clear_events' ) );
+			return;
+		}
+		self::clear_events();
+	}
+
+	/**
+	 * Admin only: run migrations when the stored schema version is behind.
+	 */
+	public static function maybe_upgrade(): void {
+		if ( get_option( 'perfanalytics_db_version' ) === self::DB_VERSION ) {
+			return;
+		}
+		self::migrate();
+	}
+
+	/**
+	 * A site created while the plugin is network-active.
+	 *
+	 * @param WP_Site $site The new site.
+	 */
+	public static function initialize_site( $site ): void {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		if ( ! is_plugin_active_for_network( plugin_basename( PERFANALYTICS_FILE ) ) ) {
+			return;
+		}
+		switch_to_blog( (int) $site->blog_id );
+		self::install_site();
+		restore_current_blog();
+	}
+
+	/**
+	 * Tables, options, version and cron for the current site.
+	 */
+	private static function install_site(): void {
+		self::migrate( true );
+		foreach ( self::EVENTS as $hook => $recurrence ) {
+			if ( ! wp_next_scheduled( $hook ) ) {
+				wp_schedule_event( time(), $recurrence, $hook );
+			}
+		}
+	}
+
+	/**
+	 * Run the migrations in order; the version is stored only when all succeed.
+	 *
+	 * @param bool $all Run every migration, not only those past the stored version (activation re-checks).
+	 */
+	private static function migrate( bool $all = false ): void {
+		$stored = $all ? '0' : (string) get_option( 'perfanalytics_db_version', '0' );
+		foreach ( self::migrations() as $version => $method ) {
+			if ( version_compare( (string) $version, $stored, '<=' ) ) {
+				continue;
+			}
+			if ( ! self::$method() ) {
+				return;
+			}
+		}
+		update_option( 'perfanalytics_db_version', self::DB_VERSION, false );
+	}
+
+	/**
+	 * Version => idempotent callable returning success.
+	 *
+	 * @return array<int|string,string> Method names.
+	 */
+	private static function migrations(): array {
+		return array(
+			'1' => 'migrate_to_1',
+		);
+	}
+
+	/**
+	 * The initial schema and options.
+	 *
+	 * @return bool
+	 */
+	private static function migrate_to_1(): bool {
+		add_option( 'perfanalytics_count_logged_in', '0', '', true ); // Read on every public page: autoload.
+		add_option( 'perfanalytics_retention_months', 24, '', false );
+		add_option( 'perfanalytics_state', self::STATE_DEFAULTS, '', false );
+		return Tables::install();
+	}
+
+	/**
+	 * Unschedule our events on the current site.
+	 */
+	private static function clear_events(): void {
+		foreach ( array_keys( self::EVENTS ) as $hook ) {
+			wp_clear_scheduled_hook( $hook );
+		}
+	}
+
+	/**
+	 * Run a callback on every site of the network.
+	 *
+	 * @param callable $callback What to run.
+	 */
+	private static function for_each_site( callable $callback ): void {
+		$ids = get_sites(
+			array(
+				'fields' => 'ids',
+				'number' => 0,
+			)
+		);
+		foreach ( $ids as $id ) {
+			switch_to_blog( (int) $id );
+			call_user_func( $callback );
+			restore_current_blog();
+		}
+	}
+}
