@@ -36,3 +36,5 @@ require_once __DIR__ . '/src/Autoloader.php';
 Performant\PrivateAnalytics\Autoloader::register( __DIR__ . '/src' );
 
 add_action( 'plugins_loaded', array( Performant\PrivateAnalytics\Plugin::class, 'boot' ) );
+register_activation_hook( __FILE__, array( 'Performant\\PrivateAnalytics\\Lifecycle', 'activate' ) );
+register_deactivation_hook( __FILE__, array( 'Performant\\PrivateAnalytics\\Lifecycle', 'deactivate' ) );
