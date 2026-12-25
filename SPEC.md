@@ -305,7 +305,7 @@ Edge cases to test: a path with non-ASCII characters (stored as sent, percent-en
 ## 15. Open questions
 
 1. **The beacon request's full cost.** Measure WordPress's bootstrap queries and time for `POST /hit` on the fixture and record it. If it is heavy, a lighter endpoint is a later issue. *Developer, in the first collect issue.*
-2. **Bot list.** Choose the shipped user-agent patterns and their source with a GPL-compatible licence, refreshed with releases (never downloaded at runtime). *Developer, with the source and licence in the PR.*
+2. **Bot list.** Choose the shipped user-agent patterns and their source with a GPL-compatible licence, refreshed with releases (never downloaded at runtime). *Resolved in #11: the patterns are written for this plugin (no copied list, so no licence to track), held in `Collect\BotFilter`, and changed only with a release. An empty user agent counts as a bot.*
 3. **Script optimiser markers.** Which attributes keep the major optimisers from delaying or combining the inline script (§11). *Resolved in #9: the tag carries `data-cfasync="false"` (Rocket Loader), `data-no-defer`/`data-no-minify` (WP Rocket), `data-no-optimize` (LiteSpeed Cache), `data-noptimize` (Autoptimize).*
 4. **sendBeacon content type.** Whether `sendBeacon` with a JSON body is read by the REST server on all hosts, or the body is sent as form data. *Resolved in #9: a `Blob` typed `application/json`, which the REST server parses as JSON.*
 5. **Flush when WP-Cron is off** (`DISABLE_WP_CRON` without a real cron): whether the hit route should flush when the buffer is older than 15 minutes. *Developer, measured against §10.*
