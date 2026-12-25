@@ -36,11 +36,19 @@ class ReferrerNormaliserTest extends WP_UnitTestCase {
 		$this->assertNull( ReferrerNormaliser::domain( 'https://' . $host . '/page' ) );
 	}
 
-	public function test_idn(): void {
+	public function test_punycode_host_is_kept(): void {
 		$this->assertSame( 'xn--caf-dma.example', ReferrerNormaliser::domain( 'xn--caf-dma.example' ) );
-		if ( function_exists( 'idn_to_ascii' ) ) {
-			$this->assertSame( 'xn--caf-dma.example', ReferrerNormaliser::domain( 'café.example' ) );
+	}
+
+	/**
+	 * Without intl the unicode host is counted as (other) instead; that fallback is not
+	 * asserted here, so this case is reported as skipped rather than passing silently.
+	 */
+	public function test_unicode_host_becomes_punycode(): void {
+		if ( ! function_exists( 'idn_to_ascii' ) ) {
+			$this->markTestSkipped( 'The intl extension (idn_to_ascii) is not loaded.' );
 		}
+		$this->assertSame( 'xn--caf-dma.example', ReferrerNormaliser::domain( 'café.example' ) );
 	}
 
 	public function test_implausible_hosts_are_other(): void {
