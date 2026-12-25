@@ -39,7 +39,7 @@ test.describe( 'Counting a view', () => {
 		const cookies: string[] = [];
 		page.on( 'request', ( request ) => {
 			const url = new URL( request.url() );
-			if ( /^https?:$/.test( url.protocol ) && url.host !== site && ! url.host.endsWith( 'gravatar.com' ) ) { // Core's avatars, not ours.
+			if ( /^https?:$/.test( url.protocol ) && url.host !== site && url.host !== 'secure.gravatar.com' ) { // Core's avatars, not ours.
 				elsewhere.push( request.url() );
 			}
 			if ( request.method() === 'POST' && url.pathname.endsWith( '/performant-private-analytics/v1/hit' ) ) {
