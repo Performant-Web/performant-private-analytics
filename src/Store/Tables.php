@@ -72,6 +72,76 @@ final class Tables {
 	}
 
 	/**
+	 * Add views to the (day, path id) rows, in chunks of at most 500 rows.
+	 *
+	 * @param array<int,array{0:string,1:int,2:int}> $rows Each [ 'Y-m-d', path id, views ].
+	 * @return int Rows written, or -1 on a database error.
+	 */
+	public static function upsert_page_days( array $rows ): int {
+		return self::upsert( 'page_days', 'path_id', '(%s, %d, %d)', $rows );
+	}
+
+	/**
+	 * Add views to the (day, domain) rows, in chunks of at most 500 rows.
+	 *
+	 * @param array<int,array{0:string,1:string,2:int}> $rows Each [ 'Y-m-d', domain, views ].
+	 * @return int Rows written, or -1 on a database error.
+	 */
+	public static function upsert_referrer_days( array $rows ): int {
+		return self::upsert( 'referrer_days', 'domain', '(%s, %s, %d)', $rows );
+	}
+
+	/**
+	 * Forget the last database error.
+	 */
+	public static function clear_error(): void {
+		global $wpdb;
+		$wpdb->last_error = '';
+	}
+
+	/**
+	 * Whether the last statement failed.
+	 *
+	 * @return bool
+	 */
+	public static function has_error(): bool {
+		global $wpdb;
+		return '' !== (string) $wpdb->last_error;
+	}
+
+	/**
+	 * The shared chunked upsert. A missing table gives -1, never a PHP warning.
+	 *
+	 * @param string                                   $short  Table short name.
+	 * @param string                                   $column Key column next to day.
+	 * @param string                                   $format Row placeholders, e.g. "(%s, %d, %d)".
+	 * @param array<int,array{0:string,1:mixed,2:int}> $rows   Rows.
+	 * @return int
+	 */
+	private static function upsert( string $short, string $column, string $format, array $rows ): int {
+		global $wpdb;
+		$table      = self::names()[ $short ];
+		$written    = 0;
+		$suppressed = $wpdb->suppress_errors( true );
+		foreach ( array_chunk( array_values( $rows ), 500 ) as $chunk ) {
+			$values = array();
+			foreach ( $chunk as $row ) {
+				$values[] = $wpdb->prepare( $format, $row[0], $row[1], $row[2] ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders
+			}
+			self::clear_error();
+			$sql = "INSERT INTO {$table} (day, {$column}, views) VALUES " . implode( ', ', $values ) . ' ON DUPLICATE KEY UPDATE views = views + VALUES(views)';
+			$wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			if ( self::has_error() ) {
+				$wpdb->suppress_errors( $suppressed );
+				return -1;
+			}
+			$written += count( $chunk );
+		}
+		$wpdb->suppress_errors( $suppressed );
+		return $written;
+	}
+
+	/**
 	 * The CREATE TABLE statements, in the form dbDelta reads.
 	 *
 	 * @return string
