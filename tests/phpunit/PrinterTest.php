@@ -107,6 +107,21 @@ class PrinterTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $this->count_in( $this->footer() ) );
 	}
 
+	/**
+	 * A REST request prints nothing (SPEC §6 rule 5). REST_REQUEST can't be undefined once set,
+	 * so the request is simulated in its own process: the public view prints first, then the constant is set.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_rest_request_gets_none(): void {
+		$this->go_to( get_permalink( $this->post_id ) );
+		$this->assertSame( 1, $this->count_in( $this->footer() ) );
+
+		define( 'REST_REQUEST', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- WordPress's own constant, set by a REST request.
+		$this->assertSame( 0, $this->count_in( $this->footer() ) );
+	}
+
 	public function test_logged_in_follows_the_option(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
 		$this->go_to( get_permalink( $this->post_id ) );

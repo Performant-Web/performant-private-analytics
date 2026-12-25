@@ -35,19 +35,21 @@ final class Script {
 	/**
 	 * Attributes that ask script optimisers to leave the inline tag alone.
 	 *
-	 * Sources: WP Rocket (data-no-defer, data-no-minify), LiteSpeed Cache (data-no-optimize),
-	 * Autoptimize (data-noptimize), Cloudflare Rocket Loader (data-cfasync="false").
+	 * Cloudflare Rocket Loader: data-cfasync="false", documented at
+	 * https://developers.cloudflare.com/speed/optimization/content/rocket-loader/ignore-javascripts/ .
+	 * WP Rocket: data-no-defer and data-no-minify are kept but NOT yet confirmed from WP Rocket's
+	 * documentation (the docs could not be read when this was written; see SPEC §15 question 3).
+	 * Removed: data-no-optimize (LiteSpeed Cache) and data-noptimize (Autoptimize). The FAQ pages
+	 * read for them name neither attribute (Autoptimize documents the noptimize comment tags).
 	 *
 	 * @return array<string,string>
 	 */
 	public static function attributes(): array {
 		return array(
-			'id'               => 'perfanalytics-beacon',
-			'data-cfasync'     => 'false',
-			'data-no-defer'    => '1',
-			'data-no-minify'   => '1',
-			'data-no-optimize' => '1',
-			'data-noptimize'   => '1',
+			'id'             => 'perfanalytics-beacon',
+			'data-cfasync'   => 'false',
+			'data-no-defer'  => '1',
+			'data-no-minify' => '1',
 		);
 	}
 }
