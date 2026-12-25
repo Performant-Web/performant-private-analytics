@@ -81,4 +81,70 @@ class PathsTest extends WP_UnitTestCase {
 		$this->assertSame( $ids['/x'], $ids['/y'] );
 		$this->assertSame( $paths->ids( array( Paths::OTHER ) )[ Paths::OTHER ], $ids['/x'] );
 	}
+
+	public function test_other_takes_its_slot_so_the_cap_holds_when_a_later_call_spills() {
+		$paths = new Paths( 3 );
+		$paths->ids( array( '/1', '/2', '/3' ) );
+		$this->assertLessThanOrEqual( 3, $this->count_rows() );
+
+		$ids   = $paths->ids( array( '/x' ) );
+		$other = $paths->ids( array( Paths::OTHER ) )[ Paths::OTHER ];
+		$this->assertLessThanOrEqual( 3, $this->count_rows() );
+		$this->assertSame( $other, $ids['/x'] );
+		$this->assertContains( $other, $this->stored_ids() );
+	}
+
+	public function test_one_new_path_per_call_never_takes_the_table_past_the_cap() {
+		$paths = new Paths( 3 );
+		for ( $i = 0; $i < 10; $i++ ) {
+			$paths->ids( array( "/p{$i}" ) );
+			$this->assertLessThanOrEqual( 3, $this->count_rows() );
+		}
+		$this->assertSame( 3, $this->count_rows() );
+		$other = $paths->ids( array( Paths::OTHER ) )[ Paths::OTHER ];
+		for ( $i = 2; $i < 10; $i++ ) {
+			$this->assertSame( $other, $paths->ids( array( "/p{$i}" ) )[ "/p{$i}" ] );
+		}
+	}
+
+	public function test_failed_insert_gives_an_empty_map_not_the_known_part() {
+		$paths = new Paths( 10 );
+		$known = $paths->ids( array( '/known' ) );
+
+		add_filter( 'query', array( $this, 'break_path_inserts' ) );
+		$ids = $paths->ids( array( '/known', '/new' ) );
+		remove_filter( 'query', array( $this, 'break_path_inserts' ) );
+
+		$this->assertSame( array(), $ids );
+		$this->assertSame( $known, $paths->ids( array( '/known' ) ) );
+	}
+
+	public function test_missing_table_gives_an_empty_map_without_warnings() {
+		$this->drop_all();
+		$this->assertSame( array(), ( new Paths() )->ids( array( '/a' ) ) );
+	}
+
+	/**
+	 * Query filter: turns our path INSERT into a statement that fails.
+	 *
+	 * @param string $query SQL about to run.
+	 * @return string
+	 */
+	public function break_path_inserts( string $query ): string {
+		if ( str_starts_with( $query, 'INSERT IGNORE INTO' ) && str_contains( $query, 'perfanalytics_paths' ) ) {
+			return 'SELECT * FROM perfanalytics_no_such_table';
+		}
+		return $query;
+	}
+
+	/**
+	 * The ids currently in the paths table.
+	 *
+	 * @return int[]
+	 */
+	private function stored_ids(): array {
+		global $wpdb;
+		$table = Tables::names()['paths'];
+		return array_map( 'intval', $wpdb->get_col( "SELECT id FROM {$table}" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	}
 }
