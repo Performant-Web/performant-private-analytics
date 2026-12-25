@@ -36,6 +36,7 @@ final class Plugin {
 		Report\Routes::register();
 		Admin\Status::register();
 		Admin\AnalyticsScreen::register();
+		Export\Csv::register();
 
 		/**
 		 * Fires once the plugin has booted.

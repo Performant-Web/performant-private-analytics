@@ -18,7 +18,7 @@ const REST: string[] = [
 	'/performant-private-analytics/v1/report',
 ];
 const AJAX: string[] = [];
-const ADMIN_POST: string[] = [ 'admin_post_perfanalytics_repair_tables' ];
+const ADMIN_POST: string[] = [ 'admin_post_perfanalytics_export', 'admin_post_perfanalytics_repair_tables' ];
 
 type Probe = { ajax: string[]; admin_post: string[]; rest: string[]; nonce: string };
 
