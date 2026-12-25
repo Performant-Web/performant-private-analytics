@@ -212,13 +212,14 @@ The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 
 
 | Setting / stored data | Where stored | Default | Removed on uninstall? |
 | --- | --- | --- | --- |
-| Retention (months, 1 to 120) | option, autoload off | 24 | yes |
-| Count logged-in users | option, autoload **yes** (read on every public page; one boolean) | off | yes |
-| Keep data on uninstall | option, autoload off | off | yes (it is the switch itself) |
-| Last flush time, last error, dropped-hit count | option, autoload off | none | yes |
+| Retention (months, 1 to 120), `perfanalytics_retention_months` | option, autoload off | 24 | yes |
+| Count logged-in users, `perfanalytics_count_logged_in` | option, autoload **yes** (read on every public page; one boolean) | off | yes |
+| Keep data on uninstall, `perfanalytics_keep_data` | option, autoload off | off | yes (it is the switch itself) |
+| Last flush time, last error, dropped-hit count, oldest kept day after a cap trim (`perfanalytics_state`, one array: `last_flush`, `last_error`, `dropped`, `trimmed_before`) | option, autoload off | none | yes |
+| Schema version (`perfanalytics_db_version`) | option, autoload off | the current version | yes |
 | Paths, page-days, referrer-days | the three tables | empty | yes, unless "keep data" |
 | Buffer files | `uploads/performant-private-analytics/` | none | yes, always |
-| Cron events `perfanalytics_flush` (every minute), `perfanalytics_cleanup` (daily) | WP-Cron | scheduled on activation | yes; also on deactivate |
+| Cron events `perfanalytics_flush` (every minute, schedule `perfanalytics_minute`), `perfanalytics_cleanup` (daily) | WP-Cron | scheduled on activation | yes; also on deactivate |
 
 - **REST:**
   - `POST /performant-private-analytics/v1/hit`: public by design (a counter on cached pages can't carry a valid nonce). The `permission_callback` is not `__return_true`: it allows the request only when the body passes the schema (§8 F10) and the method is POST. It writes only to the buffer. No response body.
