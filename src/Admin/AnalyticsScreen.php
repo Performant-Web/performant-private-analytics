@@ -71,9 +71,18 @@ final class AnalyticsScreen {
 			wp_die( esc_html__( 'You are not allowed to do this.', 'performant-private-analytics' ), '', array( 'response' => 403 ) );
 		}
 		echo '<div class="wrap perfanalytics"><h1>' . esc_html__( 'Analytics', 'performant-private-analytics' ) . '</h1>';
-		echo '<nav class="nav-tab-wrapper"><a class="nav-tab nav-tab-active" href="' . esc_url( self::url( array( 'tab' => 'overview' ) ) ) . '">' . esc_html__( 'Overview', 'performant-private-analytics' ) . '</a></nav>';
+		$tools = 'tools' === self::get( 'tab' ) && current_user_can( 'manage_options' );
+		echo '<nav class="nav-tab-wrapper"><a class="nav-tab' . ( $tools ? '' : ' nav-tab-active' ) . '" href="' . esc_url( self::url( array( 'tab' => 'overview' ) ) ) . '">' . esc_html__( 'Overview', 'performant-private-analytics' ) . '</a>';
+		if ( current_user_can( 'manage_options' ) ) {
+			echo '<a class="nav-tab' . ( $tools ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( array( 'tab' => 'tools' ) ) ) . '">' . esc_html__( 'Tools', 'performant-private-analytics' ) . '</a>';
+		}
+		echo '</nav>';
 		self::status_line();
-		self::overview();
+		if ( $tools ) {
+			Tools::render();
+		} else {
+			self::overview();
+		}
 		echo '</div>';
 	}
 
@@ -274,6 +283,20 @@ final class AnalyticsScreen {
 	 * @param string $to     Custom end.
 	 */
 	private static function picker( string $preset, string $from, string $to ): void {
+		echo '<form method="get" class="perfanalytics-range"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '">';
+		self::range_fields( $preset, $from, $to );
+		submit_button( __( 'Show', 'performant-private-analytics' ), 'secondary', '', false );
+		echo '</form>';
+	}
+
+	/**
+	 * The range select and the two dates, shared with the Tools export form.
+	 *
+	 * @param string $preset Selected preset.
+	 * @param string $from   Custom start.
+	 * @param string $to     Custom end.
+	 */
+	public static function range_fields( string $preset, string $from, string $to ): void {
 		$options = array(
 			'7d'     => __( 'Last 7 days', 'performant-private-analytics' ),
 			'30d'    => __( 'Last 30 days', 'performant-private-analytics' ),
@@ -281,15 +304,12 @@ final class AnalyticsScreen {
 			'12m'    => __( 'Last 12 months', 'performant-private-analytics' ),
 			'custom' => __( 'Custom', 'performant-private-analytics' ),
 		);
-		echo '<form method="get" class="perfanalytics-range"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '">';
 		echo '<label for="perfanalytics-range">' . esc_html__( 'Range', 'performant-private-analytics' ) . '</label> <select id="perfanalytics-range" name="range">';
 		foreach ( $options as $value => $label ) {
 			echo '<option value="' . esc_attr( $value ) . '"' . selected( $preset, $value, false ) . '>' . esc_html( $label ) . '</option>';
 		}
 		echo '</select> <label for="perfanalytics-from">' . esc_html__( 'From', 'performant-private-analytics' ) . '</label> <input type="date" id="perfanalytics-from" name="from" value="' . esc_attr( $from ) . '">';
 		echo ' <label for="perfanalytics-to">' . esc_html__( 'To', 'performant-private-analytics' ) . '</label> <input type="date" id="perfanalytics-to" name="to" value="' . esc_attr( $to ) . '"> ';
-		submit_button( __( 'Show', 'performant-private-analytics' ), 'secondary', '', false );
-		echo '</form>';
 	}
 
 	/**

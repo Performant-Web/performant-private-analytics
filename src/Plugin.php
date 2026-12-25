@@ -36,6 +36,7 @@ final class Plugin {
 		Report\Routes::register();
 		Admin\Status::register();
 		Admin\AnalyticsScreen::register();
+		Admin\Tools::register();
 		Export\Csv::register();
 
 		/**
