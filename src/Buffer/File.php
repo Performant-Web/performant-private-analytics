@@ -213,6 +213,27 @@ final class File {
 	}
 
 	/**
+	 * Delete the buffer, every batch and the line and dropped counters (Clear all data). False if any stays.
+	 */
+	public function clear(): bool {
+		$lock = $this->lock();
+		if ( null === $lock ) {
+			return ! is_dir( $this->dir() );
+		}
+		$files = array_merge( array( 'buffer.php', 'count.php', 'dropped.php' ), $this->batches() );
+		$ok    = true;
+		foreach ( $files as $name ) {
+			$path = $this->dir() . $name;
+			if ( is_file( $path ) ) {
+				wp_delete_file( $path );
+				$ok = $ok && ! file_exists( $path );
+			}
+		}
+		$this->unlock( $lock );
+		return $ok;
+	}
+
+	/**
 	 * The data lines of a file (header removed); empty when it's gone.
 	 *
 	 * @param string $name File name in the folder.

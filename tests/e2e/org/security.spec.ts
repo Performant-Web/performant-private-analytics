@@ -16,9 +16,10 @@ const REST: string[] = [
 	'/performant-private-analytics/v1',
 	'/performant-private-analytics/v1/hit',
 	'/performant-private-analytics/v1/report',
+	'/performant-private-analytics/v1/clear',
 ];
 const AJAX: string[] = [];
-const ADMIN_POST: string[] = [ 'admin_post_perfanalytics_export', 'admin_post_perfanalytics_repair_tables' ];
+const ADMIN_POST: string[] = [ 'admin_post_perfanalytics_clear_confirm', 'admin_post_perfanalytics_export', 'admin_post_perfanalytics_repair_tables' ];
 
 type Probe = { ajax: string[]; admin_post: string[]; rest: string[]; nonce: string };
 
@@ -30,6 +31,34 @@ function bufferLines(): number {
 		throw new Error( `the buffer count is not a number: "${ out }"` );
 	}
 	return lines;
+}
+
+// Rows in our three tables, read through WP-CLI, so a refused clear can be shown to change nothing.
+function rowCounts(): string {
+	const out = wpCli( `eval 'global $wpdb; foreach ( Performant\\PrivateAnalytics\\Store\\Tables::names() as $t ) { echo $wpdb->get_var( "SELECT COUNT(*) FROM $t" ), ","; }'` ).trim();
+	if ( ! /^(\d+,){3}$/.test( out ) ) {
+		throw new Error( `the row counts are not numbers: "${ out }"` );
+	}
+	return out;
+}
+
+// A subscriber logged in with its own context; the callback gets their page. The user is deleted after.
+async function asSubscriber( browser: any, requestUtils: any, run: ( subPage: any ) => Promise<void> ): Promise<void> {
+	const login = `e2e_sub_${ Date.now() }`;
+	const user = ( await requestUtils.rest( {
+		method: 'POST',
+		path: '/wp/v2/users',
+		data: { username: login, email: `${ login }@example.test`, password: 'subscriber-pass-1!', roles: [ 'subscriber' ] },
+	} ) ) as { id: number };
+	const subscriber = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+	try {
+		const subPage = await subscriber.newPage();
+		await submitLoginForm( subPage, login, 'subscriber-pass-1!' );
+		await run( subPage );
+	} finally {
+		await subscriber.close();
+		await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/users/${ user.id }`, params: { force: true, reassign: 1 } } );
+	}
 }
 
 test.describe( 'Org pain suite: our entry points', () => {
@@ -135,5 +164,50 @@ test.describe( 'Org pain suite: our entry points', () => {
 			await subscriber.close();
 			await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/users/${ user.id }`, params: { force: true, reassign: 1 } } );
 		}
+	} );
+	test( 'the clear route refuses anonymous users, subscribers and a missing nonce, and deletes nothing', async ( { page, browser, requestUtils } ) => {
+		wpCli( `eval 'require_once WP_PLUGIN_DIR . "/performant-private-analytics/tests/fixtures/AnalyticsFixture.php"; Performant\\PrivateAnalytics\\Tests\\Fixtures\\AnalyticsFixture::seed_small();'` );
+		const url = '/?rest_route=/performant-private-analytics/v1/clear';
+		const before = rowCounts();
+		expect( before, 'the fixture is seeded' ).not.toBe( '0,0,0,' );
+		const anonymous = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		try {
+			expect( ( await anonymous.request.post( url ) ).status(), 'anonymous is a 401' ).toBe( 401 );
+		} finally {
+			await anonymous.close();
+		}
+		expect( ( await page.request.post( url ) ).status(), 'the administrator without a nonce is a 401' ).toBe( 401 );
+		await asSubscriber( browser, requestUtils, async ( subPage ) => {
+			const probe = await subPage.request.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=wp_rest' );
+			const nonce = ( ( await probe.json() ) as Probe ).nonce;
+			const refused = await subPage.request.post( url, { headers: { 'X-WP-Nonce': nonce } } );
+			expect( refused.status(), 'a subscriber with a valid nonce is a 403' ).toBe( 403 );
+		} );
+		expect( rowCounts(), 'the refused requests delete nothing' ).toBe( before );
+	} );
+
+	test( 'the clear confirm action refuses anonymous users, subscribers and a bad nonce, and deletes nothing', async ( { page, browser, requestUtils } ) => {
+		wpCli( `eval 'require_once WP_PLUGIN_DIR . "/performant-private-analytics/tests/fixtures/AnalyticsFixture.php"; Performant\\PrivateAnalytics\\Tests\\Fixtures\\AnalyticsFixture::seed_small();'` );
+		const url = '/wp-admin/admin-post.php';
+		const action = 'perfanalytics_clear_confirm';
+		const before = rowCounts();
+		const anonymous = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		try {
+			const res = await anonymous.request.post( url, { form: { action, confirmed: '1', _wpnonce: 'x' }, maxRedirects: 0 } );
+			expect( [ 302, 400, 403 ], 'anonymous is refused' ).toContain( res.status() );
+		} finally {
+			await anonymous.close();
+		}
+		const missing = await page.request.post( url, { form: { action, confirmed: '1' }, maxRedirects: 0 } );
+		expect( missing.status(), 'the administrator without a nonce is a 403' ).toBe( 403 );
+		const wrong = await page.request.post( url, { form: { action, confirmed: '1', _wpnonce: 'wrong' }, maxRedirects: 0 } );
+		expect( wrong.status(), 'the administrator with a wrong nonce is a 403' ).toBe( 403 );
+		await asSubscriber( browser, requestUtils, async ( subPage ) => {
+			const probe = await subPage.request.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=perfanalytics_clear' );
+			const nonce = ( ( await probe.json() ) as Probe ).nonce;
+			const refused = await subPage.request.post( url, { form: { action, confirmed: '1', _wpnonce: nonce }, maxRedirects: 0 } );
+			expect( refused.status(), 'a subscriber with a valid nonce is a 403' ).toBe( 403 );
+		} );
+		expect( rowCounts(), 'the refused requests delete nothing' ).toBe( before );
 	} );
 } );

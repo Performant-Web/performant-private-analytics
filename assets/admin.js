@@ -1,5 +1,5 @@
 /**
- * Show more on the Overview top lists (SPEC §8 F3). Without this script the buttons stay links.
+ * Show more on the Overview top lists (SPEC §8 F3), and Clear all data on Tools (F6). Without this script the buttons stay links and forms.
  */
 ( function ( wp ) {
 	var apiFetch = wp.apiFetch;
@@ -80,5 +80,36 @@
 		} );
 	}
 
+	// Clear all data (SPEC §8 F6): confirm, then POST /clear. Without this script the form opens a confirmation page.
+	function setupClear( form ) {
+		var notice = document.querySelector( '.perfanalytics-clear-notice' );
+		var button = form.querySelector( 'button' );
+		function show( ok, text ) {
+			notice.className = 'notice inline perfanalytics-clear-notice ' + ( ok ? 'notice-success' : 'notice-error' );
+			notice.querySelector( 'p' ).textContent = text;
+			notice.hidden = false;
+			wp.a11y.speak( text );
+		}
+		form.addEventListener( 'submit', function ( event ) {
+			event.preventDefault();
+			// eslint-disable-next-line no-alert
+			if ( ! window.confirm( form.dataset.confirm ) ) {
+				return;
+			}
+			button.disabled = true;
+			apiFetch( { path: '/performant-private-analytics/v1/clear', method: 'POST' } )
+				.then( function () {
+					show( true, form.dataset.done );
+				} )
+				.catch( function ( error ) {
+					show( false, ( error && error.message ) || __( 'The data could not be deleted.', 'performant-private-analytics' ) );
+				} )
+				.finally( function () {
+					button.disabled = false;
+				} );
+		} );
+	}
+
 	document.querySelectorAll( '.perfanalytics-list' ).forEach( setup );
+	document.querySelectorAll( 'form.perfanalytics-clear' ).forEach( setupClear );
 }( window.wp ) );
