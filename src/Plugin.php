@@ -33,6 +33,7 @@ final class Plugin {
 		Collect\HitRoute::register();
 		Aggregate\Flusher::register();
 		Retention\Cleaner::register();
+		Report\Routes::register();
 
 		/**
 		 * Fires once the plugin has booted.
