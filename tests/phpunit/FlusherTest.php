@@ -277,6 +277,55 @@ class FlusherTest extends WP_UnitTestCase {
 		$this->assertSame( 7, $this->state()['dropped'] );
 	}
 
+	public function test_an_unusable_buffer_folder_sets_buffer_unreadable_and_writes_no_row() {
+		$dir = rtrim( ( new File() )->dir(), '/' );
+		$this->wipe();
+		rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+		file_put_contents( $dir, 'not a folder' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		( new Flusher() )->run();
+
+		unlink( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink
+		( new File() )->ensure_dir();
+		$this->assertSame( 'buffer_unreadable', $this->state()['last_error'] );
+		$this->assertSame( array(), $this->pages() );
+		$this->assertSame( array(), $this->referrers() );
+	}
+
+	public function test_a_batch_that_cannot_be_read_is_skipped_and_the_rest_counted_once() {
+		$buffer = new File();
+		$time   = strtotime( '2026-06-10 12:00:00 UTC' );
+		$this->buffer( array( array( $time, '/a', '' ) ) );
+		$buffer->rotate();
+		$this->buffer( array( array( $time, '/a', '' ), array( $time, '/b', '' ) ) );
+		$buffer->rotate();
+		// Sorts before the real batches; batches() lists it, read() can't read a folder.
+		mkdir( $buffer->dir() . 'batch-00000000000.000000.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+
+		( new Flusher() )->run();
+		$once = $this->pages();
+		( new Flusher() )->run();
+		rmdir( $buffer->dir() . 'batch-00000000000.000000.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+
+		$this->assertSame(
+			array(
+				'2026-06-10 /a' => 2,
+				'2026-06-10 /b' => 1,
+			),
+			$once
+		);
+		$this->assertSame( $once, $this->pages() );
+		$this->assertSame( '', $this->state()['last_error'] );
+	}
+
+	public function test_a_batch_that_no_longer_exists_reads_empty_and_consumes_nothing() {
+		$buffer = new File();
+		$this->buffer( array( array( time(), '/a', '' ) ) );
+		$this->assertSame( array(), $buffer->read( 'batch-gone.php', 10 ) );
+		$buffer->consume( 'batch-gone.php', 10 );
+		$this->assertSame( 1, $buffer->count() );
+	}
+
 	public function test_an_empty_buffer_sets_last_flush_only() {
 		( new Flusher() )->run();
 		$this->assertGreaterThan( 0, $this->state()['last_flush'] );
