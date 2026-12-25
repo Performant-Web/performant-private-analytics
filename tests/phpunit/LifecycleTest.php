@@ -51,8 +51,18 @@ class LifecycleTest extends WP_UnitTestCase {
 	}
 
 	public function test_activation_creates_options_with_autoload_and_schedules_once() {
+		// Two activations in one second give the same timestamp, and the cron array would merge a duplicate,
+		// so count the calls to wp_schedule_event instead of the events.
+		$scheduled = array();
+		$probe     = static function ( $pre, $event ) use ( &$scheduled ) {
+			$scheduled[] = $event->hook;
+			return $pre;
+		};
+		add_filter( 'pre_schedule_event', $probe, 10, 2 );
 		Lifecycle::activate();
 		Lifecycle::activate();
+		remove_filter( 'pre_schedule_event', $probe, 10 );
+		$this->assertSame( array( 'perfanalytics_flush', 'perfanalytics_cleanup' ), $scheduled );
 
 		$this->assertSame( array(), Tables::verify() );
 		$this->assertSame( '0', get_option( 'perfanalytics_count_logged_in' ) );
