@@ -61,12 +61,13 @@ final class Paths {
 		$suppressed = $wpdb->suppress_errors( true );
 		Tables::clear_error();
 
-		$ids   = $this->lookup( $table, array_keys( $views ) );
+		$ids   = $this->lookup( $table, array_keys( $views ) ) ?? array();
 		$fresh = array_diff_key( $views, $ids );
 		if ( array() !== $fresh && ! Tables::has_error() ) {
 			$ids = $ids + $this->add( $table, $fresh );
 		}
 
+		// add() stops at the first failed statement, so the error is still the last one set here.
 		$failed = Tables::has_error();
 		$wpdb->suppress_errors( $suppressed );
 		return $failed ? array() : $ids;
@@ -77,14 +78,17 @@ final class Paths {
 	 *
 	 * @param string   $table Table.
 	 * @param string[] $paths Paths.
-	 * @return array<string,int>
+	 * @return array<string,int>|null Path => id, or null on a database error.
 	 */
-	private function lookup( string $table, array $paths ): array {
+	private function lookup( string $table, array $paths ): ?array {
 		global $wpdb;
 		$found = array();
 		foreach ( array_chunk( $paths, 500 ) as $chunk ) {
 			$marks = implode( ', ', array_fill( 0, count( $chunk ), '%s' ) );
 			$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT id, path FROM {$table} WHERE path IN ({$marks})", $chunk ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			if ( Tables::has_error() ) {
+				return null;
+			}
 			foreach ( (array) $rows as $row ) {
 				$found[ $row['path'] ] = (int) $row['id'];
 			}
@@ -102,7 +106,17 @@ final class Paths {
 	private function add( string $table, array $fresh ): array {
 		global $wpdb;
 		$stored = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$room   = max( 0, $this->cap - $stored );
+		if ( Tables::has_error() ) {
+			return array();
+		}
+		$other_stored = $this->lookup( $table, array( self::OTHER ) );
+		if ( null === $other_stored ) {
+			return array();
+		}
+
+		// "(other)" is one of the cap's rows. Until it exists, keep one slot free for it, so the first spill always has a row.
+		$other_pending = array() === $other_stored && ! isset( $fresh[ self::OTHER ] );
+		$room          = max( 0, $this->cap - $stored - ( $other_pending ? 1 : 0 ) );
 
 		// Busiest first, then byte order, so the busiest new pages get their own row.
 		$order = array_keys( $fresh );
@@ -113,20 +127,15 @@ final class Paths {
 
 		$fit   = array_slice( $order, 0, $room );
 		$spill = array_slice( $order, $room );
-		$need  = $fit;
+		$need  = array() === $spill ? $fit : array_values( array_unique( array_merge( $fit, array( self::OTHER ) ) ) );
 
-		// "(other)" counts toward the cap: it takes the last free slot when something spills.
-		if ( array() !== $spill ) {
-			$known = $this->lookup( $table, array( self::OTHER ) );
-			if ( array() === $known && $room > 0 ) {
-				array_pop( $fit );
-				$spill[] = $order[ count( $fit ) ];
-			}
-			$need = array_merge( $fit, array( self::OTHER ) );
+		if ( ! $this->insert( $table, $need ) ) {
+			return array();
 		}
-
-		$this->insert( $table, $need );
 		$ids = $this->lookup( $table, $need );
+		if ( null === $ids ) {
+			return array();
+		}
 
 		$result = array();
 		foreach ( $fit as $path ) {
@@ -143,16 +152,21 @@ final class Paths {
 	}
 
 	/**
-	 * INSERT IGNORE, 500 per statement.
+	 * INSERT IGNORE, 500 per statement. Stops at the first failed statement.
 	 *
 	 * @param string   $table Table.
 	 * @param string[] $paths Paths.
+	 * @return bool Whether every statement succeeded.
 	 */
-	private function insert( string $table, array $paths ): void {
+	private function insert( string $table, array $paths ): bool {
 		global $wpdb;
 		foreach ( array_chunk( $paths, 500 ) as $chunk ) {
 			$marks = implode( ', ', array_fill( 0, count( $chunk ), '(%s)' ) );
 			$wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$table} (path) VALUES {$marks}", $chunk ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			if ( Tables::has_error() ) {
+				return false;
+			}
 		}
+		return true;
 	}
 }
