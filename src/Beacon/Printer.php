@@ -1,0 +1,57 @@
+<?php
+/**
+ * Decides whether a page gets the beacon, and prints it.
+ *
+ * @package Performant\PrivateAnalytics
+ */
+
+namespace Performant\PrivateAnalytics\Beacon;
+
+/**
+ * Prints the inline beacon in wp_footer on public, countable pages. Runs no queries.
+ */
+final class Printer {
+
+	/**
+	 * Hook into the footer.
+	 */
+	public static function register(): void {
+		add_action( 'wp_footer', array( self::class, 'print_beacon' ), 99 );
+	}
+
+	/**
+	 * Print the script tag when the page should be counted.
+	 */
+	public static function print_beacon(): void {
+		if ( self::should_print() ) {
+			wp_print_inline_script_tag( Script::code(), Script::attributes() );
+		}
+	}
+
+	/**
+	 * Whether this request is a countable public view (SPEC §6, F7).
+	 */
+	public static function should_print(): bool {
+		$print = ! (
+			is_admin()
+			|| 'wp-login.php' === ( $GLOBALS['pagenow'] ?? '' )
+			|| is_feed()
+			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )
+			|| wp_doing_ajax()
+			|| is_preview()
+			|| is_customize_preview()
+			|| is_404()
+			|| is_search()
+			|| is_robots()
+			|| is_embed()
+			|| ( is_user_logged_in() && '1' !== get_option( 'perfanalytics_count_logged_in', '0' ) )
+		);
+
+		/**
+		 * Filters whether the beacon is printed on this page.
+		 *
+		 * @param bool $print Whether to print it.
+		 */
+		return (bool) apply_filters( 'perfanalytics_should_print_beacon', $print );
+	}
+}
