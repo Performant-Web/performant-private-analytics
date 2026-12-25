@@ -39,12 +39,35 @@ final class Lifecycle {
 	);
 
 	/**
+	 * Every option we store (SPEC §9). Uninstall removes them all.
+	 */
+	private const OPTIONS = array(
+		'perfanalytics_count_logged_in',
+		'perfanalytics_retention_months',
+		'perfanalytics_keep_data',
+		'perfanalytics_state',
+		'perfanalytics_db_version',
+	);
+
+	/**
+	 * Options that describe the buffer and events, so they go even when the data is kept.
+	 */
+	private const BUFFER_OPTIONS = array( 'perfanalytics_state' );
+
+	/**
+	 * Our folder in the uploads base directory (the buffer).
+	 */
+	public const UPLOADS_FOLDER = 'performant-private-analytics';
+
+	/**
 	 * Hook the pieces that run outside activation.
 	 */
 	public static function register(): void {
 		add_filter( 'cron_schedules', array( self::class, 'add_schedule' ) ); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected, WordPress.WP.CronInterval.CronSchedulesInterval -- Every minute on purpose (SPEC §9).
 		add_action( 'admin_init', array( self::class, 'maybe_upgrade' ) );
 		add_action( 'wp_initialize_site', array( self::class, 'initialize_site' ) );
+		// Before core drops the site's options table (priority 10).
+		add_action( 'wp_uninitialize_site', array( self::class, 'uninitialize_site' ), 5 );
 	}
 
 	/**
@@ -111,6 +134,67 @@ final class Lifecycle {
 		switch_to_blog( (int) $site->blog_id );
 		self::install_site();
 		restore_current_blog();
+	}
+
+	/**
+	 * A deleted site on multisite: nothing to keep (SPEC §11).
+	 *
+	 * @param WP_Site $site The site being deleted.
+	 */
+	public static function uninitialize_site( $site ): void {
+		switch_to_blog( (int) $site->blog_id );
+		self::remove_site_data( false );
+		restore_current_blog();
+	}
+
+	/**
+	 * Uninstall: every site's data, each honouring its own "keep data" option.
+	 */
+	public static function uninstall(): void {
+		$callback = static function (): void {
+			self::remove_site_data( '1' === get_option( 'perfanalytics_keep_data' ) );
+		};
+		if ( is_multisite() ) {
+			self::for_each_site( $callback );
+			return;
+		}
+		$callback();
+	}
+
+	/**
+	 * Remove what we stored on the current site. The events, the buffer folder and the buffer's state
+	 * always go; the tables and settings stay when $keep_data. Safe to run twice.
+	 *
+	 * @param bool $keep_data Keep the tables and settings.
+	 */
+	public static function remove_site_data( bool $keep_data ): void {
+		global $wpdb;
+		self::clear_events();
+		self::delete_uploads_folder();
+		$options = $keep_data ? self::BUFFER_OPTIONS : self::OPTIONS;
+		foreach ( $options as $option ) {
+			delete_option( $option );
+		}
+		if ( $keep_data ) {
+			return;
+		}
+		foreach ( Tables::names() as $name ) {
+			$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.DirectDatabaseQuery.NoCaching
+		}
+	}
+
+	/**
+	 * Delete our uploads folder and everything in it; a missing folder is fine.
+	 */
+	private static function delete_uploads_folder(): void {
+		$folder = wp_upload_dir( null, false )['basedir'] . '/' . self::UPLOADS_FOLDER;
+		if ( ! file_exists( $folder ) ) {
+			return;
+		}
+		require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
+		require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
+		// The direct method on purpose: uninstall and site deletion can't ask for FTP credentials.
+		( new \WP_Filesystem_Direct( null ) )->delete( $folder, true );
 	}
 
 	/**

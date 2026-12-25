@@ -55,7 +55,8 @@ if ( is_multisite() ) {
 	$perfanalytics_scan( 'sitemeta', $wpdb->prepare( "SELECT DISTINCT meta_key FROM {$wpdb->sitemeta} WHERE meta_key LIKE %s", $perfanalytics_like ) );
 }
 $perfanalytics_scan( 'usermeta', $wpdb->prepare( "SELECT DISTINCT meta_key FROM {$wpdb->usermeta} WHERE meta_key LIKE %s", $perfanalytics_like ) );
-foreach ( (array) glob( wp_upload_dir( null, false )['basedir'] . '/*perfanalytics*' ) as $perfanalytics_path ) {
+// Our buffer folder is named after the plugin slug, which the prefix pattern doesn't match.
+foreach ( array_merge( (array) glob( wp_upload_dir( null, false )['basedir'] . '/*perfanalytics*' ), (array) glob( wp_upload_dir( null, false )['basedir'] . '/performant-private-analytics' ) ) as $perfanalytics_path ) {
 	$perfanalytics_found[] = 'uploads:' . basename( (string) $perfanalytics_path );
 }
 
