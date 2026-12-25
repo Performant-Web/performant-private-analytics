@@ -199,6 +199,9 @@ final class Tools {
 		echo '<form method="post" class="perfanalytics-clear" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" data-confirm="' . esc_attr__( "Delete all analytics data? This can't be undone.", 'performant-private-analytics' ) . '" data-done="' . esc_attr__( 'All analytics data was deleted.', 'performant-private-analytics' ) . '"><input type="hidden" name="action" value="' . esc_attr( self::ACTION ) . '">';
 		wp_nonce_field( self::NONCE );
 		echo '<button type="submit" class="button button-secondary">' . esc_html__( 'Clear all data', 'performant-private-analytics' ) . '</button></form>';
+		if ( current_user_can( 'manage_options' ) ) {
+			Diagnostics::render();
+		}
 	}
 
 	/**

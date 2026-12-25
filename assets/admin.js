@@ -110,6 +110,24 @@
 		} );
 	}
 
+	// Copy diagnostics: the button appears only with JavaScript and a clipboard; the textarea works without.
+	function setupCopy( button ) {
+		var area = document.getElementById( button.dataset.target );
+		if ( ! area || ! navigator.clipboard ) {
+			return;
+		}
+		button.hidden = false;
+		button.addEventListener( 'click', function () {
+			navigator.clipboard.writeText( area.value ).then( function () {
+				wp.a11y.speak( button.dataset.done );
+			}, function () {
+				area.focus();
+				area.select();
+			} );
+		} );
+	}
+
 	document.querySelectorAll( '.perfanalytics-list' ).forEach( setup );
 	document.querySelectorAll( 'form.perfanalytics-clear' ).forEach( setupClear );
+	document.querySelectorAll( '.perfanalytics-copy' ).forEach( setupCopy );
 }( window.wp ) );

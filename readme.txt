@@ -16,4 +16,4 @@ Performant Private Analytics is in development and not yet released.
 == Changelog ==
 
 = 0.1.0 =
-* In development.
+* In development. Copy diagnostics on the Tools tab and in Site Health.
