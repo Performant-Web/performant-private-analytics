@@ -1,0 +1,2 @@
+// Body is a JSON Blob: WordPress's REST server only parses JSON when the Content-Type says so (plain strings go out as text/plain).
+(function(){if(navigator.webdriver)return;var u=__URL__,r="";try{r=new URL(document.referrer).host}catch(e){}var d=JSON.stringify({p:location.pathname,r:r});if(!(navigator.sendBeacon&&navigator.sendBeacon(u,new Blob([d],{type:"application/json"}))))fetch(u,{method:"POST",body:d,headers:{"Content-Type":"application/json"},keepalive:true,credentials:"omit"})})();
