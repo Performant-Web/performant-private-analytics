@@ -17,9 +17,10 @@ const REST: string[] = [
 	'/performant-private-analytics/v1/hit',
 	'/performant-private-analytics/v1/report',
 	'/performant-private-analytics/v1/clear',
+	'/performant-private-analytics/v1/settings',
 ];
 const AJAX: string[] = [];
-const ADMIN_POST: string[] = [ 'admin_post_perfanalytics_clear_confirm', 'admin_post_perfanalytics_export', 'admin_post_perfanalytics_repair_tables' ];
+const ADMIN_POST: string[] = [ 'admin_post_perfanalytics_clear_confirm', 'admin_post_perfanalytics_export', 'admin_post_perfanalytics_repair_tables', 'admin_post_perfanalytics_save_settings' ];
 
 type Probe = { ajax: string[]; admin_post: string[]; rest: string[]; nonce: string };
 
@@ -209,5 +210,48 @@ test.describe( 'Org pain suite: our entry points', () => {
 			expect( refused.status(), 'a subscriber with a valid nonce is a 403' ).toBe( 403 );
 		} );
 		expect( rowCounts(), 'the refused requests delete nothing' ).toBe( before );
+	} );
+
+	test( 'the settings route refuses anonymous users, subscribers and a missing nonce, and changes nothing', async ( { page, browser, requestUtils } ) => {
+		const url = '/?rest_route=/performant-private-analytics/v1/settings';
+		const data = { retention_months: 7, count_logged_in: true, keep_data: true };
+		const before = wpCli( 'option get perfanalytics_retention_months' ).trim();
+		const anonymous = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		try {
+			expect( ( await anonymous.request.post( url, { data } ) ).status(), 'anonymous is a 401' ).toBe( 401 );
+		} finally {
+			await anonymous.close();
+		}
+		expect( ( await page.request.post( url, { data } ) ).status(), 'the administrator without a nonce is a 401' ).toBe( 401 );
+		await asSubscriber( browser, requestUtils, async ( subPage ) => {
+			const probe = await subPage.request.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=wp_rest' );
+			const nonce = ( ( await probe.json() ) as Probe ).nonce;
+			const refused = await subPage.request.post( url, { data, headers: { 'X-WP-Nonce': nonce } } );
+			expect( refused.status(), 'a subscriber with a valid nonce is a 403' ).toBe( 403 );
+		} );
+		expect( wpCli( 'option get perfanalytics_retention_months' ).trim(), 'nothing changed' ).toBe( before );
+	} );
+
+	test( 'the save settings action refuses anonymous users, subscribers and a bad nonce, and changes nothing', async ( { page, browser, requestUtils } ) => {
+		const url = '/wp-admin/admin-post.php';
+		const action = 'perfanalytics_save_settings';
+		const form = { action, retention_months: '7', keep_data: '1' };
+		const before = wpCli( 'option get perfanalytics_retention_months' ).trim();
+		const anonymous = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		try {
+			const res = await anonymous.request.post( url, { form: { ...form, _wpnonce: 'x' }, maxRedirects: 0 } );
+			expect( [ 302, 400, 403 ], 'anonymous is refused' ).toContain( res.status() );
+		} finally {
+			await anonymous.close();
+		}
+		expect( ( await page.request.post( url, { form, maxRedirects: 0 } ) ).status(), 'no nonce is a 403' ).toBe( 403 );
+		expect( ( await page.request.post( url, { form: { ...form, _wpnonce: 'wrong' }, maxRedirects: 0 } ) ).status(), 'a wrong nonce is a 403' ).toBe( 403 );
+		await asSubscriber( browser, requestUtils, async ( subPage ) => {
+			const probe = await subPage.request.get( `/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=${ action }` );
+			const nonce = ( ( await probe.json() ) as Probe ).nonce;
+			const refused = await subPage.request.post( url, { form: { ...form, _wpnonce: nonce }, maxRedirects: 0 } );
+			expect( refused.status(), 'a subscriber with a valid nonce is a 403' ).toBe( 403 );
+		} );
+		expect( wpCli( 'option get perfanalytics_retention_months' ).trim(), 'nothing changed' ).toBe( before );
 	} );
 } );

@@ -71,15 +71,19 @@ final class AnalyticsScreen {
 			wp_die( esc_html__( 'You are not allowed to do this.', 'performant-private-analytics' ), '', array( 'response' => 403 ) );
 		}
 		echo '<div class="wrap perfanalytics"><h1>' . esc_html__( 'Analytics', 'performant-private-analytics' ) . '</h1>';
-		$tools = 'tools' === self::get( 'tab' ) && current_user_can( 'manage_options' );
-		echo '<nav class="nav-tab-wrapper"><a class="nav-tab' . ( $tools ? '' : ' nav-tab-active' ) . '" href="' . esc_url( self::url( array( 'tab' => 'overview' ) ) ) . '">' . esc_html__( 'Overview', 'performant-private-analytics' ) . '</a>';
+		$tab = current_user_can( 'manage_options' ) ? self::get( 'tab' ) : '';
+		$tab = in_array( $tab, array( 'tools', 'settings' ), true ) ? $tab : 'overview';
+		echo '<nav class="nav-tab-wrapper"><a class="nav-tab' . ( 'overview' === $tab ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( array( 'tab' => 'overview' ) ) ) . '">' . esc_html__( 'Overview', 'performant-private-analytics' ) . '</a>';
 		if ( current_user_can( 'manage_options' ) ) {
-			echo '<a class="nav-tab' . ( $tools ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( array( 'tab' => 'tools' ) ) ) . '">' . esc_html__( 'Tools', 'performant-private-analytics' ) . '</a>';
+			echo '<a class="nav-tab' . ( 'tools' === $tab ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( array( 'tab' => 'tools' ) ) ) . '">' . esc_html__( 'Tools', 'performant-private-analytics' ) . '</a>';
+			echo '<a class="nav-tab' . ( 'settings' === $tab ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( array( 'tab' => 'settings' ) ) ) . '">' . esc_html__( 'Settings', 'performant-private-analytics' ) . '</a>';
 		}
 		echo '</nav>';
 		self::status_line();
-		if ( $tools ) {
+		if ( 'tools' === $tab ) {
 			Tools::render();
+		} elseif ( 'settings' === $tab ) {
+			Tools::render_settings();
 		} else {
 			self::overview();
 		}
