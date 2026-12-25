@@ -7,6 +7,7 @@
 
 namespace Performant\PrivateAnalytics;
 
+use Performant\PrivateAnalytics\Buffer\File;
 use Performant\PrivateAnalytics\Store\Tables;
 use WP_Site;
 
@@ -202,6 +203,7 @@ final class Lifecycle {
 	 */
 	private static function install_site(): void {
 		self::migrate( true );
+		( new File() )->ensure_dir();
 		foreach ( self::EVENTS as $hook => $recurrence ) {
 			if ( ! wp_next_scheduled( $hook ) ) {
 				wp_schedule_event( time(), $recurrence, $hook );
