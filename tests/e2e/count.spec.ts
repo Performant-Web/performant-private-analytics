@@ -16,7 +16,7 @@ test.describe( 'Counting a view', () => {
 	let postId = 0;
 
 	test.beforeAll( async ( { requestUtils } ) => {
-		const post = await requestUtils.createPost( { title: 'Count spec post', slug: 'count-spec-post', content: 'Count me.', status: 'publish' } );
+		const post = await requestUtils.createPost( { title: 'Count spec post', slug: 'count-spec-post', content: 'Count me.', status: 'publish', comment_status: 'closed' } );
 		postId = post.id;
 		PATH = new URL( post.link ).pathname; // The site's permalink structure decides it.
 	} );
@@ -39,7 +39,9 @@ test.describe( 'Counting a view', () => {
 		const cookies: string[] = [];
 		page.on( 'request', ( request ) => {
 			const url = new URL( request.url() );
-			if ( /^https?:$/.test( url.protocol ) && url.host !== site && url.host !== 'secure.gravatar.com' ) { // Core's avatars, not ours.
+			// The theme's author card prints the author's image with core's get_avatar(), which links secure.gravatar.com/avatar/…; that is core's, not ours.
+			const coreAvatar = url.host === 'secure.gravatar.com' && url.pathname.startsWith( '/avatar/' );
+			if ( /^https?:$/.test( url.protocol ) && url.host !== site && ! coreAvatar ) {
 				elsewhere.push( request.url() );
 			}
 			if ( request.method() === 'POST' && url.pathname.endsWith( '/performant-private-analytics/v1/hit' ) ) {
@@ -56,7 +58,7 @@ test.describe( 'Counting a view', () => {
 		const hit = page.waitForResponse( ( response ) => response.url().includes( '/performant-private-analytics/v1/hit' ) );
 		await page.goto( `${ PATH }?email=a@b.test#top` );
 		await hit;
-		await page.waitForLoadState( 'networkidle' );
+		await page.waitForLoadState( 'load' ); // Not networkidle (QUALITY §8.1): the hit response is already awaited.
 
 		expect( hits ).toHaveLength( 1 );
 		expect( new URL( hits[ 0 ] ).host ).toBe( site );
@@ -64,8 +66,8 @@ test.describe( 'Counting a view', () => {
 		expect( cookies ).toEqual( [] );
 		expect( await page.evaluate( () => document.cookie ) ).toBe( '' );
 		expect( await page.evaluate( () => localStorage.length ) ).toBe( 0 );
-		// WordPress's emoji loader keeps its own support flag in sessionStorage; none of it is ours.
-		expect( ( await page.evaluate( () => Object.keys( sessionStorage ) ) ).filter( ( key ) => ! key.startsWith( 'wpEmoji' ) ) ).toEqual( [] );
+		// Core's emoji loader (wp-includes/js/wp-emoji-loader.js) writes this one key; nothing else is allowed.
+		expect( ( await page.evaluate( () => Object.keys( sessionStorage ) ) ).filter( ( key ) => 'wpEmojiSettingsSupports' !== key ) ).toEqual( [] );
 		await visitor.close();
 
 		wpCli( 'cron event run perfanalytics_flush' );

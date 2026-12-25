@@ -72,6 +72,9 @@ final class Flusher {
 	public function run(): void {
 		$lock = $this->take_lock();
 		if ( null === $lock ) {
+			if ( ! $this->buffer->is_writable() ) { // No folder to lock in: say so (F4), don't count silently wrong.
+				$this->save_state( array( 'last_error' => 'buffer_unreadable' ), 0 );
+			}
 			return;
 		}
 		try {
@@ -93,27 +96,11 @@ final class Flusher {
 		}
 		$this->buffer->rotate();
 
-		$pages = array();
-		$refs  = array();
-		$taken = array();
-		$total = 0;
-		$start = microtime( true );
-		foreach ( $this->buffer->batches() as $batch ) {
-			$room  = self::MAX_LINES - $total;
-			$lines = $this->buffer->read( $batch, $room );
-			foreach ( $lines as $line ) {
-				$day                       = wp_date( 'Y-m-d', $line[0] );
-				$pages[ $day ][ $line[1] ] = ( $pages[ $day ][ $line[1] ] ?? 0 ) + 1;
-				if ( '' !== $line[2] ) { // Empty is the site's own host: not a referrer (F2).
-					$refs[ $day ][ $line[2] ] = ( $refs[ $day ][ $line[2] ] ?? 0 ) + 1;
-				}
-			}
-			$taken[] = array( $batch, $room );
-			$total  += count( $lines );
-			if ( $total >= self::MAX_LINES || microtime( true ) - $start >= self::MAX_SECONDS ) {
-				break;
-			}
-		}
+		$read  = $this->read_batches();
+		$pages = $read['pages'];
+		$refs  = $read['refs'];
+		$taken = $read['taken'];
+		$total = $read['total'];
 
 		if ( array() === $taken ) {
 			$this->save_state( array( 'last_flush' => time() ), $dropped );
@@ -143,6 +130,41 @@ final class Flusher {
 			 */
 			do_action( 'perfanalytics_flushed', $written );
 		}
+	}
+
+	/**
+	 * Read batches oldest first, up to the line and time caps, and sum them in memory.
+	 *
+	 * @return array{pages:array<int|string,array<string,int>>,refs:array<int|string,array<string,int>>,taken:array<int,array{0:string,1:int}>,total:int}
+	 */
+	private function read_batches(): array {
+		$pages = array();
+		$refs  = array();
+		$taken = array();
+		$total = 0;
+		$start = microtime( true );
+		foreach ( $this->buffer->batches() as $batch ) {
+			$room  = self::MAX_LINES - $total;
+			$lines = $this->buffer->read( $batch, $room );
+			foreach ( $lines as $line ) {
+				$day                       = wp_date( 'Y-m-d', $line[0] );
+				$pages[ $day ][ $line[1] ] = ( $pages[ $day ][ $line[1] ] ?? 0 ) + 1;
+				if ( '' !== $line[2] ) { // Empty is the site's own host: not a referrer (F2).
+					$refs[ $day ][ $line[2] ] = ( $refs[ $day ][ $line[2] ] ?? 0 ) + 1;
+				}
+			}
+			$taken[] = array( $batch, $room );
+			$total  += count( $lines );
+			if ( $total >= self::MAX_LINES || microtime( true ) - $start >= self::MAX_SECONDS ) {
+				break;
+			}
+		}
+		return array(
+			'pages' => $pages,
+			'refs'  => $refs,
+			'taken' => $taken,
+			'total' => $total,
+		);
 	}
 
 	/**
