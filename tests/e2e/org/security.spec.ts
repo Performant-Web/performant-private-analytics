@@ -1,5 +1,5 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
-import { securityProbe } from '../utils/debug-log';
+import { securityProbe, wpCli } from '../utils/debug-log';
 import { setPluginStatus } from '../utils/main-flow';
 
 // Org pain suite, security (QUALITY §3, SPEC §13): every entry point of ours refuses anonymous users,
@@ -16,6 +16,16 @@ const AJAX: string[] = [];
 const ADMIN_POST: string[] = [];
 
 type Probe = { ajax: string[]; admin_post: string[]; rest: string[]; nonce: string };
+
+// Unflushed lines in the buffer, read through WP-CLI. A failed or empty read is an error, never a 0.
+function bufferLines(): number {
+	const out = wpCli( `eval 'echo ( new Performant\\PrivateAnalytics\\Buffer\\File() )->count();'` ).trim();
+	const lines = Number( out );
+	if ( out === '' || ! Number.isInteger( lines ) ) {
+		throw new Error( `the buffer count is not a number: "${ out }"` );
+	}
+	return lines;
+}
 
 test.describe( 'Org pain suite: our entry points', () => {
 	test.beforeAll( async ( { requestUtils } ) => {
@@ -36,12 +46,17 @@ test.describe( 'Org pain suite: our entry points', () => {
 
 	test( 'the public hit route refuses a GET and a bad body, and stores nothing', async ( { page } ) => {
 		const url = '/?rest_route=/performant-private-analytics/v1/hit';
+		const before = bufferLines();
 		const get = await page.request.get( url );
 		expect( [ 404, 405 ], 'a GET is refused' ).toContain( get.status() );
 		const bad = await page.request.post( url, { data: { p: 'no-leading-slash', r: '' } } );
 		expect( bad.status(), 'a bad body is a 400' ).toBe( 400 );
 		const long = await page.request.post( url, { data: { p: '/' + 'a'.repeat( 300 ), r: '' } } );
 		expect( long.status(), 'a long path is a 400' ).toBe( 400 );
-		// Nothing is written for a refused request: the counting itself is covered by HitRouteTest.
+		expect( bufferLines(), 'the refused requests write no buffer line' ).toBe( before );
+		// A valid hit is counted, so the check above can only pass because the refusals wrote nothing.
+		const valid = await page.request.post( url, { data: { p: '/', r: '' } } );
+		expect( valid.status(), 'a valid hit is a 204' ).toBe( 204 );
+		expect( bufferLines(), 'the valid hit adds one buffer line' ).toBe( before + 1 );
 	} );
 } );
