@@ -8,13 +8,13 @@ The shared end-to-end tests every Performant plugin runs. They encode the factor
 | `no-nags.spec.ts` | no notices from us outside our own screens | present |
 | `menus.spec.ts` | only the menu entries SPEC declares (Dashboard → Analytics) | present; none until the screen exists |
 | `no-outbound.spec.ts` | no outbound request from our files with default settings, and no front-end request to a host the site doesn't ask without us | present |
-| `security.spec.ts` | every entry point of ours refuses anonymous users, subscribers and missing or wrong nonces | present; no entry point yet, and a new one fails the spec until it is added |
+| `security.spec.ts` | every entry point of ours refuses anonymous users, subscribers and missing or wrong nonces | present; a new entry point fails the spec until it is added |
 | `autoload.spec.ts` | autoloaded options grow by at most 2 KB from before a first activation to after the main flow | present |
 | `frontend-zero.spec.ts` | no added front-end queries; time recorded, not gated (row 109) | present |
 | `textdomain.spec.ts` | no early text-domain loading notices in a non-English locale; our screen's heading translated | present |
 | `a11y.spec.ts` | axe-core on each of our screens: no serious or critical violations | with the first screen |
 | `admin-visual.spec.ts` | screenshots of our screens, left-to-right and right-to-left | with the first screen |
-| `no-email.spec.ts` | no `wp_mail()` call SPEC does not name | with the first setting |
+| `no-email.spec.ts` | no `wp_mail()` call SPEC does not name | present |
 | `upgrade.spec.ts` | upgrading from every released version keeps data and settings | after the first release |
 
 The specs "with the first screen" are in the pilot plugins, ready to copy: [Activity Log's `tests/e2e/org/`](https://github.com/Performant-Web/performant-activity-log/tree/main/tests/e2e/org).

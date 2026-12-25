@@ -1,6 +1,6 @@
 <?php
 /**
- * Analytics → Tools: the CSV export form and Clear all data.
+ * Analytics → Tools and Settings: the CSV export form, Clear all data, and the three settings.
  *
  * @package Performant\PrivateAnalytics
  */
@@ -13,6 +13,7 @@ use Performant\PrivateAnalytics\Lifecycle;
 use Performant\PrivateAnalytics\Report\Routes;
 use Performant\PrivateAnalytics\Store\Tables;
 use WP_Error;
+use WP_REST_Request;
 use WP_REST_Response;
 
 /**
@@ -25,12 +26,17 @@ final class Tools {
 	public const ACTION = 'perfanalytics_clear_confirm';
 	public const NONCE  = 'perfanalytics_clear';
 
+	public const SETTINGS_ROUTE  = '/settings';
+	public const SETTINGS_ACTION = 'perfanalytics_save_settings';
+
 	/**
 	 * Hook the route and the no-JavaScript action.
 	 */
 	public static function register(): void {
 		add_action( 'rest_api_init', array( self::class, 'add_route' ) );
+		add_action( 'rest_api_init', array( self::class, 'add_settings_route' ) );
 		add_action( 'admin_post_' . self::ACTION, array( self::class, 'handle_post' ) );
+		add_action( 'admin_post_' . self::SETTINGS_ACTION, array( self::class, 'handle_settings_post' ) );
 	}
 
 	/**
@@ -45,6 +51,74 @@ final class Tools {
 				'callback'            => array( self::class, 'handle_rest' ),
 				'permission_callback' => static fn() => current_user_can( 'manage_options' ) ? true : new WP_Error( 'rest_forbidden', __( 'Sorry, you are not allowed to clear the data.', 'performant-private-analytics' ), array( 'status' => rest_authorization_required_code() ) ),
 			)
+		);
+	}
+
+	/**
+	 * Register POST /settings.
+	 */
+	public static function add_settings_route(): void {
+		register_rest_route(
+			Routes::NAMESPACE,
+			self::SETTINGS_ROUTE,
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( self::class, 'handle_settings_rest' ),
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ) ? true : new WP_Error( 'rest_forbidden', __( 'Sorry, you are not allowed to change the settings.', 'performant-private-analytics' ), array( 'status' => rest_authorization_required_code() ) ),
+			)
+		);
+	}
+
+	/**
+	 * Save from a JSON body and answer with the saved values.
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function handle_settings_rest( WP_REST_Request $request ) {
+		$params = $request->get_json_params();
+		$params = is_array( $params ) ? $params : array();
+		$saved  = self::save( $params['retention_months'] ?? null, $params['count_logged_in'] ?? false, $params['keep_data'] ?? false );
+		return is_wp_error( $saved ) ? $saved : new WP_REST_Response( $saved );
+	}
+
+	/**
+	 * Save the form (no JavaScript needed) and go back to the tab with a notice. Ends the request.
+	 */
+	public static function handle_settings_post(): void {
+		$nonce = isset( $_POST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified on the next line.
+		if ( ! current_user_can( 'manage_options' ) || ! wp_verify_nonce( $nonce, self::SETTINGS_ACTION ) ) {
+			wp_die( esc_html__( 'You are not allowed to do this.', 'performant-private-analytics' ), '', array( 'response' => 403 ) );
+		}
+		$months = isset( $_POST['retention_months'] ) ? sanitize_text_field( wp_unslash( $_POST['retention_months'] ) ) : null; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$saved  = self::save( $months, isset( $_POST['count_logged_in'] ), isset( $_POST['keep_data'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		wp_safe_redirect( add_query_arg( 'perfanalytics_settings', is_wp_error( $saved ) ? 'bad_retention' : 'saved', admin_url( 'index.php?page=' . AnalyticsScreen::SLUG . '&tab=settings' ) ) );
+		exit;
+	}
+
+	/**
+	 * Validate, then store all three. Nothing is stored when retention is not a whole number of 1 to 120.
+	 *
+	 * @param mixed $months        Months to keep.
+	 * @param mixed $count_in      Count logged-in users.
+	 * @param mixed $keep_data     Keep data on uninstall.
+	 * @return array{retention_months:int,count_logged_in:bool,keep_data:bool}|WP_Error
+	 */
+	public static function save( $months, $count_in, $keep_data ) {
+		$whole = is_int( $months ) || ( is_string( $months ) && 1 === preg_match( '/^\d{1,4}$/', $months ) );
+		$whole = $whole ? (int) $months : 0;
+		if ( $whole < 1 || $whole > 120 ) {
+			return new WP_Error( 'perfanalytics_bad_retention', __( 'Keep data for must be a whole number of months from 1 to 120.', 'performant-private-analytics' ), array( 'status' => 400 ) );
+		}
+		$count_in  = true === $count_in || 'true' === $count_in || '1' === $count_in || 1 === $count_in;
+		$keep_data = true === $keep_data || 'true' === $keep_data || '1' === $keep_data || 1 === $keep_data;
+		update_option( 'perfanalytics_retention_months', $whole, false );
+		update_option( 'perfanalytics_count_logged_in', $count_in ? '1' : '0', true );
+		update_option( 'perfanalytics_keep_data', $keep_data ? '1' : '0', false );
+		return array(
+			'retention_months' => $whole,
+			'count_logged_in'  => $count_in,
+			'keep_data'        => $keep_data,
 		);
 	}
 
@@ -125,5 +199,43 @@ final class Tools {
 		echo '<form method="post" class="perfanalytics-clear" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" data-confirm="' . esc_attr__( "Delete all analytics data? This can't be undone.", 'performant-private-analytics' ) . '" data-done="' . esc_attr__( 'All analytics data was deleted.', 'performant-private-analytics' ) . '"><input type="hidden" name="action" value="' . esc_attr( self::ACTION ) . '">';
 		wp_nonce_field( self::NONCE );
 		echo '<button type="submit" class="button button-secondary">' . esc_html__( 'Clear all data', 'performant-private-analytics' ) . '</button></form>';
+	}
+
+	/**
+	 * Print the Settings tab: a plain form that posts to admin-post.php.
+	 */
+	public static function render_settings(): void {
+		$state = isset( $_GET['perfanalytics_settings'] ) ? sanitize_key( wp_unslash( $_GET['perfanalytics_settings'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display only.
+		if ( 'saved' === $state ) {
+			echo '<div class="notice notice-success inline"><p>' . esc_html__( 'Settings saved.', 'performant-private-analytics' ) . '</p></div>';
+		} elseif ( 'bad_retention' === $state ) {
+			echo '<div class="notice notice-error inline"><p>' . esc_html__( 'Keep data for must be a whole number of months from 1 to 120.', 'performant-private-analytics' ) . '</p></div>';
+		}
+		$months = (int) get_option( 'perfanalytics_retention_months', 24 );
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="' . esc_attr( self::SETTINGS_ACTION ) . '">';
+		wp_nonce_field( self::SETTINGS_ACTION );
+		echo '<table class="form-table" role="presentation"><tbody>';
+		echo '<tr><th scope="row"><label for="perfanalytics-retention">' . esc_html__( 'Keep data for', 'performant-private-analytics' ) . '</label></th><td>';
+		echo '<input type="number" id="perfanalytics-retention" name="retention_months" min="1" max="120" step="1" class="small-text" value="' . esc_attr( (string) $months ) . '" aria-describedby="perfanalytics-retention-help"> ' . esc_html__( 'months', 'performant-private-analytics' );
+		echo '<p class="description" id="perfanalytics-retention-help">' . esc_html__( 'Older daily counts are deleted once a day.', 'performant-private-analytics' ) . '</p></td></tr>';
+		self::checkbox_row( 'count_logged_in', __( 'Count logged-in users', 'performant-private-analytics' ), __( 'Off: views by anyone logged in are not counted.', 'performant-private-analytics' ), '1' === get_option( 'perfanalytics_count_logged_in', '0' ) );
+		self::checkbox_row( 'keep_data', __( 'Keep data on uninstall', 'performant-private-analytics' ), __( 'Leave the counts and settings in the database when the plugin is deleted.', 'performant-private-analytics' ), '1' === get_option( 'perfanalytics_keep_data', '0' ) );
+		echo '</tbody></table>';
+		submit_button( __( 'Save settings', 'performant-private-analytics' ) );
+		echo '</form>';
+	}
+
+	/**
+	 * One checkbox row of the settings table.
+	 *
+	 * @param string $name    Field name.
+	 * @param string $label   Label.
+	 * @param string $help    Help text.
+	 * @param bool   $checked Whether it is on.
+	 */
+	private static function checkbox_row( string $name, string $label, string $help, bool $checked ): void {
+		$id = 'perfanalytics-' . $name;
+		echo '<tr><th scope="row">' . esc_html( $label ) . '</th><td><label for="' . esc_attr( $id ) . '"><input type="checkbox" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="1"' . checked( $checked, true, false ) . '> ' . esc_html( $label ) . '</label>';
+		echo '<p class="description">' . esc_html( $help ) . '</p></td></tr>';
 	}
 }
