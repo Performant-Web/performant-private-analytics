@@ -5,7 +5,7 @@ import { submitLoginForm } from './login';
 // The org pain suite's main flow (QUALITY §3): log in and edit a page in the block editor. The PR that
 // adds the plugin's screen sets OUR_SCREEN to its path (Dashboard → Analytics, §9), and the flow opens it too.
 export const PLUGIN = 'performant-private-analytics/performant-private-analytics';
-export const OUR_SCREEN: string | null = null;
+export const OUR_SCREEN: string | null = '/wp-admin/index.php?page=performant-private-analytics';
 
 type Fixtures = { browser: Browser; page: Page; admin: Admin; editor: Editor; requestUtils: RequestUtils };
 

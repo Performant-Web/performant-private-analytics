@@ -1,0 +1,7 @@
+.perfanalytics .perfanalytics-range { margin: 1em 0; }
+.perfanalytics .perfanalytics-total { font-size: 1.6em; margin: .5em 0; }
+.perfanalytics .perfanalytics-chart { display: flex; flex-wrap: wrap; gap: 1em; align-items: flex-start; }
+.perfanalytics .perfanalytics-chart svg { flex: 2 1 400px; height: 160px; max-width: 100%; color: #2271b1; background: #fff; border: 1px solid #c3c4c7; }
+.perfanalytics .perfanalytics-chart table { flex: 1 1 240px; display: block; max-height: 160px; overflow: auto; }
+.perfanalytics table caption { text-align: left; font-weight: 600; padding: .5em 0; }
+.perfanalytics .perfanalytics-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1em; margin-top: 1em; }

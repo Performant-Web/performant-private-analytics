@@ -8,7 +8,7 @@ const PLUGIN = 'performant-private-analytics/performant-private-analytics';
 
 type Entry = { key: string; label: string };
 
-const OURS: Entry[] = [];
+const OURS: Entry[] = [ { key: 'index.php → index.php?page=performant-private-analytics', label: 'Analytics' } ];
 
 async function menuSnapshot( page: Page ): Promise< Entry[] > {
 	await page.goto( '/wp-admin/index.php' );

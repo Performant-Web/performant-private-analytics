@@ -35,6 +35,7 @@ final class Plugin {
 		Retention\Cleaner::register();
 		Report\Routes::register();
 		Admin\Status::register();
+		Admin\AnalyticsScreen::register();
 
 		/**
 		 * Fires once the plugin has booted.
