@@ -18,7 +18,7 @@ const REST: string[] = [
 	'/performant-private-analytics/v1/report',
 ];
 const AJAX: string[] = [];
-const ADMIN_POST: string[] = [];
+const ADMIN_POST: string[] = [ 'admin_post_perfanalytics_repair_tables' ];
 
 type Probe = { ajax: string[]; admin_post: string[]; rest: string[]; nonce: string };
 
@@ -93,6 +93,43 @@ test.describe( 'Org pain suite: our entry points', () => {
 			const probe = await subPage.request.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=wp_rest' );
 			const nonce = ( ( await probe.json() ) as Probe ).nonce;
 			const refused = await subPage.request.get( url, { headers: { 'X-WP-Nonce': nonce } } );
+			expect( refused.status(), 'a subscriber with a valid nonce is a 403' ).toBe( 403 );
+		} finally {
+			await subscriber.close();
+			await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/users/${ user.id }`, params: { force: true, reassign: 1 } } );
+		}
+	} );
+
+	test( 'the repair tables action refuses anonymous users, subscribers and a bad nonce', async ( { page, browser, requestUtils } ) => {
+		const url = '/wp-admin/admin-post.php';
+		const action = 'perfanalytics_repair_tables';
+		const anonymous = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		try {
+			const res = await anonymous.request.post( url, { form: { action, _wpnonce: 'x' }, maxRedirects: 0 } );
+			expect( res.status(), 'anonymous is refused' ).not.toBe( 200 );
+			expect( [ 302, 400, 403 ], 'anonymous is refused' ).toContain( res.status() );
+		} finally {
+			await anonymous.close();
+		}
+
+		const missing = await page.request.post( url, { form: { action }, maxRedirects: 0 } );
+		expect( missing.status(), 'the administrator without a nonce is a 403' ).toBe( 403 );
+		const wrong = await page.request.post( url, { form: { action, _wpnonce: 'wrong' }, maxRedirects: 0 } );
+		expect( wrong.status(), 'the administrator with a wrong nonce is a 403' ).toBe( 403 );
+
+		const login = `e2e_sub_${ Date.now() }`;
+		const user = ( await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/users',
+			data: { username: login, email: `${ login }@example.test`, password: 'subscriber-pass-1!', roles: [ 'subscriber' ] },
+		} ) ) as { id: number };
+		const subscriber = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		try {
+			const subPage = await subscriber.newPage();
+			await submitLoginForm( subPage, login, 'subscriber-pass-1!' );
+			const probe = await subPage.request.get( `/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=${ action }` );
+			const nonce = ( ( await probe.json() ) as Probe ).nonce;
+			const refused = await subPage.request.post( url, { form: { action, _wpnonce: nonce }, maxRedirects: 0 } );
 			expect( refused.status(), 'a subscriber with a valid nonce is a 403' ).toBe( 403 );
 		} finally {
 			await subscriber.close();

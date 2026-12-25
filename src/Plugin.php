@@ -34,6 +34,7 @@ final class Plugin {
 		Aggregate\Flusher::register();
 		Retention\Cleaner::register();
 		Report\Routes::register();
+		Admin\Status::register();
 
 		/**
 		 * Fires once the plugin has booted.
