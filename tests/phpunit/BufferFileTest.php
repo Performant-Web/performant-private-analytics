@@ -33,8 +33,20 @@ class BufferFileTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		$this->restore_folder();
 		$this->wipe();
 		parent::tear_down();
+	}
+
+	/**
+	 * Put the buffer folder back after a test replaced it with a file.
+	 */
+	private function restore_folder(): void {
+		$path = rtrim( ( new File() )->dir(), '/' );
+		if ( is_file( $path ) ) {
+			unlink( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink
+		}
+		( new File() )->ensure_dir();
 	}
 
 	public function test_ensure_dir_writes_guards() {
@@ -110,6 +122,22 @@ class BufferFileTest extends WP_UnitTestCase {
 		chmod( $buffer->dir(), 0555 ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod
 		$this->assertFalse( $buffer->append( 1, '/', '' ) );
 		$this->assertFalse( $buffer->is_writable() );
+	}
+
+	/**
+	 * Root ignores directory permissions, so the folder is made unusable by replacing it with a file.
+	 */
+	public function test_folder_replaced_by_file_fails_quietly_for_any_user() {
+		$buffer = new File();
+		$path   = rtrim( $buffer->dir(), '/' );
+		$this->wipe();
+		rmdir( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+		file_put_contents( $path, 'not a folder' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		$this->assertFalse( $buffer->ensure_dir() );
+		$this->assertFalse( $buffer->append( 1, '/', '' ) );
+		$this->assertFalse( $buffer->is_writable() );
+		$this->assertSame( array( 'not a folder' ), file( $path, FILE_IGNORE_NEW_LINES ) );
 	}
 
 	public function test_deleted_buffer_counts_as_empty() {
