@@ -30,6 +30,7 @@ final class Plugin {
 
 		Lifecycle::register();
 		Beacon\Printer::register();
+		Collect\HitRoute::register();
 
 		/**
 		 * Fires once the plugin has booted.
