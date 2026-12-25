@@ -1,0 +1,12 @@
+{
+	"_note": "The repo's About box, kept in code (factory#317): the description is the plugin's one-liner, identical in README.md, readme.txt and the website's plugin page (website#111). Applied to the repo settings by hand until the repo-meta workflow exists.",
+	"description": "See which pages people read and where they came from. No cookies, no IP addresses stored, nothing sent to anyone.",
+	"homepage": "https://performantweb.com/plugins/private-analytics",
+	"topics": [
+		"wordpress",
+		"wordpress-plugin",
+		"analytics",
+		"privacy",
+		"statistics"
+	]
+}
