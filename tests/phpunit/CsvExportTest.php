@@ -117,23 +117,89 @@ class CsvExportTest extends WP_UnitTestCase {
 			'_wpnonce' => wp_create_nonce( Csv::ACTION ),
 		);
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
-		$this->expect_403();
+		$this->expect_refusal( 403 );
 
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$_POST['_wpnonce'] = '';
-		$this->expect_403();
+		$this->expect_refusal( 403 );
 	}
 
-	private function expect_403(): void {
+	private function expect_refusal( int $status ): void {
 		ob_start();
 		try {
 			Csv::handle();
 			$this->fail( 'expected a refusal' );
 		} catch ( RuntimeException $e ) {
-			$this->assertSame( 'died 403', $e->getMessage() );
+			$this->assertSame( 'died ' . $status, $e->getMessage() );
 		} finally {
-			$this->assertSame( '', ob_get_clean(), 'nothing is printed' );
+			$this->assertSame( '', ob_get_clean(), 'nothing is printed, so no header row either' );
 		}
+	}
+
+	public function test_bad_type_or_range_is_refused_with_400(): void {
+		add_filter( 'wp_die_handler', static fn() => static fn( $message, $title, $args ) => throw new RuntimeException( 'died ' . $args['response'] ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$nonce = wp_create_nonce( Csv::ACTION );
+
+		$_POST = array(
+			'type'     => 'orders',
+			'range'    => '30d',
+			'_wpnonce' => $nonce,
+		);
+		$this->expect_refusal( 400 );
+
+		$_POST = array(
+			'type'     => 'pages',
+			'from'     => ( new \DateTimeImmutable( 'yesterday', wp_timezone() ) )->format( 'Y-m-d' ),
+			'to'       => ( new \DateTimeImmutable( '-10 days', wp_timezone() ) )->format( 'Y-m-d' ),
+			'_wpnonce' => $nonce,
+		);
+		$this->expect_refusal( 400 );
+	}
+
+	public function test_missing_tables_are_refused_with_500(): void {
+		add_filter( 'wp_die_handler', static fn() => static fn( $message, $title, $args ) => throw new RuntimeException( 'died ' . $args['response'] ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->drop_all();
+		$_POST = array(
+			'type'     => 'referrers',
+			'range'    => '7d',
+			'_wpnonce' => wp_create_nonce( Csv::ACTION ),
+		);
+		$this->expect_refusal( 500 );
+	}
+
+	public function test_a_failed_batch_ends_the_file_with_an_incomplete_row(): void {
+		AnalyticsFixture::seed_large( AnalyticsFixture::default_scale() );
+		$range = array(
+			'from' => ( new \DateTimeImmutable( 'yesterday', wp_timezone() ) )->modify( '-729 days' )->format( 'Y-m-d' ),
+			'to'   => ( new \DateTimeImmutable( 'today', wp_timezone() ) )->format( 'Y-m-d' ),
+		);
+		$reads = 0;
+		add_filter(
+			'query',
+			static function ( $sql ) use ( &$reads ) {
+				if ( false !== strpos( $sql, 'LIMIT 1000' ) && 2 === ++$reads ) {
+					return 'SELECT * FROM performant_no_such_table_for_test';
+				}
+				return $sql;
+			}
+		);
+		$out = fopen( 'php://temp', 'w+' );
+		$this->assertFalse( Csv::write( $out, 'pages', $range['from'], $range['to'] ) );
+		rewind( $out );
+		$rows = array();
+		while ( false !== ( $row = fgetcsv( $out, 0, ',', '"', '' ) ) ) {
+			$rows[] = $row;
+		}
+		fclose( $out );
+
+		$this->assertSame( array( 'date', 'path', 'views' ), $rows[0] );
+		$this->assertGreaterThan( 1, count( $rows ), 'the first batch is written' );
+		$this->assertSame(
+			array( '# Export incomplete: reading the analytics tables failed. Try again.', '', '' ),
+			end( $rows )
+		);
 	}
 
 	public function test_large_fixture_streams_in_batches(): void {
@@ -156,11 +222,14 @@ class CsvExportTest extends WP_UnitTestCase {
 				return $sql;
 			}
 		);
-		$out    = fopen( 'php://temp', 'w+' );
-		$before = memory_get_usage();
-		memory_reset_peak_usage();
+		$out = fopen( 'php://temp', 'w+' );
+		// memory_reset_peak_usage() is PHP 8.2+; the plugin supports 8.0. Without it, measure from the peak so far.
+		if ( function_exists( 'memory_reset_peak_usage' ) ) {
+			memory_reset_peak_usage();
+		}
+		$peak_before = memory_get_peak_usage();
 		$this->assertTrue( Csv::write( $out, 'pages', $range['from'], $range['to'] ) );
-		$rise = memory_get_peak_usage() - $before;
+		$rise = memory_get_peak_usage() - $peak_before;
 		fclose( $out );
 
 		$this->assertLessThan( 8 * 1024 * 1024, $rise );

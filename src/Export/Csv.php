@@ -24,6 +24,11 @@ final class Csv {
 	public const BATCH = 1000;
 
 	/**
+	 * The last line of a file whose read failed part way.
+	 */
+	public const INCOMPLETE = '# Export incomplete: reading the analytics tables failed. Try again.';
+
+	/**
 	 * Hook the download.
 	 */
 	public static function register(): void {
@@ -89,6 +94,9 @@ final class Csv {
 			$full = false;
 			$rows = self::read( $pages, $from, $to, $day, $last );
 			if ( null === $rows ) {
+				// Headers are already sent, so the status can't say so; the file itself must (SPEC §6 rule 8).
+				// The `#` keeps the formula guard away from it.
+				self::put( $out, array( self::INCOMPLETE, '', '' ) );
 				return false;
 			}
 			foreach ( $rows as $row ) {
