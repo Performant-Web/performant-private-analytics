@@ -55,9 +55,8 @@ class PathsTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Cap 5, four own paths stored and `(other)` absent: one new path fits only if no other
-	 * new path spills in the same call. Otherwise `(other)` takes the last slot, so the
-	 * busiest new path spills too.
+	 * When new paths would take the table past the cap, `(other)` takes a slot if it is not stored yet, and the least busy new paths spill to it.
+	 * This test: cap 5, `/1`–`/3` and `(other)` stored, three new paths of 9, 5 and 1 views.
 	 */
 	public function test_cap_gives_other_to_the_least_busy_new_paths() {
 		$paths = new Paths( 5 );
@@ -88,9 +87,8 @@ class PathsTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Cap 5, four own paths stored and `(other)` absent: one new path fits only if no other
-	 * new path spills in the same call. Otherwise `(other)` takes the last slot, so the
-	 * busiest new path spills too.
+	 * When new paths would take the table past the cap, `(other)` takes a slot if it is not stored yet, and the least busy new paths spill to it.
+	 * This test: cap 3, three own paths stored, one new path.
 	 */
 	public function test_other_takes_its_slot_so_the_cap_holds_when_a_later_call_spills() {
 		$paths = new Paths( 3 );
@@ -102,6 +100,27 @@ class PathsTest extends WP_UnitTestCase {
 		$this->assertLessThanOrEqual( 3, $this->count_rows() );
 		$this->assertSame( $other, $ids['/x'] );
 		$this->assertContains( $other, $this->stored_ids() );
+	}
+
+	/**
+	 * Cap 5, `/1`–`/4` stored and `(other)` absent: the cap's last row is kept for `(other)`,
+	 * so two new paths in one call both spill to it and the table stops at 5 rows.
+	 */
+	public function test_with_other_absent_two_new_paths_both_spill_to_other() {
+		$paths = new Paths( 5 );
+		$paths->ids( array( '/1', '/2', '/3', '/4' ) );
+		$this->assertSame( 4, $this->count_rows() );
+
+		$both = $paths->ids(
+			array(
+				'/nine' => 9,
+				'/five' => 5,
+			)
+		);
+		$this->assertSame( 5, $this->count_rows() );
+		$other = $paths->ids( array( Paths::OTHER ) )[ Paths::OTHER ];
+		$this->assertSame( $other, $both['/nine'] );
+		$this->assertSame( $other, $both['/five'] );
 	}
 
 	public function test_one_new_path_per_call_never_takes_the_table_past_the_cap() {
