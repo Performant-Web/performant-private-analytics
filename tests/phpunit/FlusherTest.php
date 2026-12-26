@@ -256,14 +256,28 @@ class FlusherTest extends WP_UnitTestCase {
 		$names = Tables::names();
 		$this->buffer( array( array( strtotime( '2026-06-10 12:00:00 UTC' ), '/a', '' ), array( strtotime( '2026-06-10 12:00:00 UTC' ), '/a', '' ) ) );
 		$wpdb->query( "DROP TABLE {$names['page_days']}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		( new Flusher() )->run();
-		$this->assertSame( 'tables_missing', $this->state()['last_error'] );
-		$this->assertSame( 2, ( new File() )->count() );
+		try {
+			( new Flusher() )->run();
+			$this->assertSame( 'tables_missing', $this->state()['last_error'] );
+			$this->assertSame( 2, ( new File() )->count() );
 
+			Tables::install();
+			( new Flusher() )->run();
+			$this->assertSame( array( '2026-06-10 /a' => 2 ), $this->pages() );
+			$this->assertSame( '', $this->state()['last_error'] );
+		} finally {
+			$this->restore();
+		}
+	}
+
+	/**
+	 * Put back the tables and clear the buffer, whatever the test's assertions did.
+	 *
+	 * A failed assertion after a DROP would otherwise leave later tests without the table.
+	 */
+	private function restore(): void {
 		Tables::install();
-		( new Flusher() )->run();
-		$this->assertSame( array( '2026-06-10 /a' => 2 ), $this->pages() );
-		$this->assertSame( '', $this->state()['last_error'] );
+		$this->wipe();
 	}
 
 	public function test_dropped_hits_are_added_to_the_state() {
@@ -300,30 +314,38 @@ class FlusherTest extends WP_UnitTestCase {
 		$this->buffer( array( array( $time, '/a', '' ), array( $time, '/b', '' ) ) );
 		$buffer->rotate();
 		// Sorts before the real batches; batches() lists it, read() can't read a folder.
-		mkdir( $buffer->dir() . 'batch-00000000000.000000.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+		$stray = $buffer->dir() . 'batch-00000000000.000000.php';
+		mkdir( $stray ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
 
 		// A failed write must keep the readable lines, so the retry counts them once.
 		global $wpdb;
 		$names = Tables::names();
 		$wpdb->query( "DROP TABLE {$names['page_days']}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		( new Flusher() )->run();
-		$this->assertSame( 3, $buffer->count() );
-		Tables::install();
+		try {
+			( new Flusher() )->run();
+			$this->assertSame( 3, $buffer->count() );
+			Tables::install();
 
-		( new Flusher() )->run();
-		$once = $this->pages();
-		( new Flusher() )->run();
-		rmdir( $buffer->dir() . 'batch-00000000000.000000.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+			( new Flusher() )->run();
+			$once = $this->pages();
+			( new Flusher() )->run();
 
-		$this->assertSame(
-			array(
-				'2026-06-10 /a' => 2,
-				'2026-06-10 /b' => 1,
-			),
-			$once
-		);
-		$this->assertSame( $once, $this->pages() );
-		$this->assertSame( '', $this->state()['last_error'] );
+			$this->assertSame(
+				array(
+					'2026-06-10 /a' => 2,
+					'2026-06-10 /b' => 1,
+				),
+				$once
+			);
+			$this->assertSame( $once, $this->pages() );
+			$this->assertSame( '', $this->state()['last_error'] );
+		} finally {
+			// The stray folder is not a file, so wipe() would leave it for later tests to trip over.
+			if ( is_dir( $stray ) ) {
+				rmdir( $stray ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+			}
+			$this->restore();
+		}
 	}
 
 	public function test_a_batch_that_no_longer_exists_reads_empty_and_consumes_nothing() {
