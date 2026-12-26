@@ -123,6 +123,24 @@ class PathsTest extends WP_UnitTestCase {
 		$this->assertSame( $other, $both['/five'] );
 	}
 
+	/**
+	 * When new paths would take the table past the cap, `(other)` takes a slot if it is not stored yet, and the least busy new paths spill to it.
+	 * This test: cap 5, `/1`–`/4` stored and `(other)` absent, one lone new path of 9 views. It takes the slot kept for `(other)`,
+	 * so it is counted under `(other)` and gets no row of its own.
+	 */
+	public function test_with_other_absent_a_lone_new_path_takes_others_reserved_slot() {
+		$paths = new Paths( 5 );
+		$paths->ids( array( '/1', '/2', '/3', '/4' ) );
+		$this->assertSame( 4, $this->count_rows() );
+
+		$ids = $paths->ids( array( '/nine' => 9 ) );
+		$this->assertSame( 5, $this->count_rows() );
+		$other = $paths->ids( array( Paths::OTHER ) )[ Paths::OTHER ];
+		$this->assertSame( $other, $ids['/nine'] );
+		$this->assertContains( $other, $this->stored_ids() );
+		$this->assertNotContains( '/nine', $this->stored_paths() );
+	}
+
 	public function test_one_new_path_per_call_never_takes_the_table_past_the_cap() {
 		$paths = new Paths( 3 );
 		for ( $i = 0; $i < 10; $i++ ) {
@@ -175,5 +193,16 @@ class PathsTest extends WP_UnitTestCase {
 		global $wpdb;
 		$table = Tables::names()['paths'];
 		return array_map( 'intval', $wpdb->get_col( "SELECT id FROM {$table}" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	}
+
+	/**
+	 * The paths currently in the paths table.
+	 *
+	 * @return string[]
+	 */
+	private function stored_paths(): array {
+		global $wpdb;
+		$table = Tables::names()['paths'];
+		return $wpdb->get_col( "SELECT path FROM {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 	}
 }
