@@ -302,6 +302,14 @@ class FlusherTest extends WP_UnitTestCase {
 		// Sorts before the real batches; batches() lists it, read() can't read a folder.
 		mkdir( $buffer->dir() . 'batch-00000000000.000000.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
 
+		// A failed write must keep the readable lines, so the retry counts them once.
+		global $wpdb;
+		$names = Tables::names();
+		$wpdb->query( "DROP TABLE {$names['page_days']}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		( new Flusher() )->run();
+		$this->assertSame( 3, $buffer->count() );
+		Tables::install();
+
 		( new Flusher() )->run();
 		$once = $this->pages();
 		( new Flusher() )->run();
