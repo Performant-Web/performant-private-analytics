@@ -54,6 +54,11 @@ class PathsTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $wpdb->num_queries - $before );
 	}
 
+	/**
+	 * Cap 5, four own paths stored and `(other)` absent: one new path fits only if no other
+	 * new path spills in the same call. Otherwise `(other)` takes the last slot, so the
+	 * busiest new path spills too.
+	 */
 	public function test_cap_gives_other_to_the_least_busy_new_paths() {
 		$paths = new Paths( 5 );
 		$paths->ids( array( '/1', '/2', '/3', Paths::OTHER ) );
@@ -82,6 +87,11 @@ class PathsTest extends WP_UnitTestCase {
 		$this->assertSame( $paths->ids( array( Paths::OTHER ) )[ Paths::OTHER ], $ids['/x'] );
 	}
 
+	/**
+	 * Cap 5, four own paths stored and `(other)` absent: one new path fits only if no other
+	 * new path spills in the same call. Otherwise `(other)` takes the last slot, so the
+	 * busiest new path spills too.
+	 */
 	public function test_other_takes_its_slot_so_the_cap_holds_when_a_later_call_spills() {
 		$paths = new Paths( 3 );
 		$paths->ids( array( '/1', '/2', '/3' ) );
