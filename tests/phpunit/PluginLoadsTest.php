@@ -36,4 +36,31 @@ class PluginLoadsTest extends WP_UnitTestCase {
 		Plugin::boot();
 		$this->assertSame( 1, did_action( 'perfanalytics_loaded' ) );
 	}
+
+	public function test_woocommerce_compatibility_hook_is_registered() {
+		Plugin::boot();
+		$this->assertNotFalse(
+			has_action( 'before_woocommerce_init', array( Plugin::class, 'declare_woocommerce_compatibility' ) )
+		);
+	}
+
+	public function test_woocommerce_compatibility_is_safe_without_woocommerce() {
+		if ( class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
+			$this->markTestSkipped( 'WooCommerce is loaded; the no-WooCommerce path cannot run here.' );
+		}
+		Plugin::declare_woocommerce_compatibility();
+		$this->assertTrue( true );
+	}
+
+	public function test_woocommerce_declares_hpos_and_block_checkout_compatible() {
+		if ( ! class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
+			$this->markTestSkipped( 'WooCommerce not loaded' );
+		}
+		Plugin::declare_woocommerce_compatibility();
+		$basename = plugin_basename( PERFANALYTICS_FILE );
+		foreach ( array( 'custom_order_tables', 'cart_checkout_blocks' ) as $feature ) {
+			$compatible = \Automattic\WooCommerce\Utilities\FeaturesUtil::get_compatible_plugins_for_feature( $feature );
+			$this->assertContains( $basename, $compatible['compatible'], $feature );
+		}
+	}
 }

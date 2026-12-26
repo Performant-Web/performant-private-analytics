@@ -40,9 +40,23 @@ final class Plugin {
 		Admin\Diagnostics::register();
 		Export\Csv::register();
 
+		add_action( 'before_woocommerce_init', array( self::class, 'declare_woocommerce_compatibility' ) );
+
 		/**
 		 * Fires once the plugin has booted.
 		 */
 		do_action( 'perfanalytics_loaded' );
+	}
+
+	/**
+	 * Declare HPOS and block checkout compatible, so WooCommerce stops listing us as unknown.
+	 * We never read order data, so there is nothing for HPOS to migrate. Does nothing without WooCommerce.
+	 */
+	public static function declare_woocommerce_compatibility(): void {
+		if ( ! class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
+			return;
+		}
+		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', PERFANALYTICS_FILE, true );
+		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', PERFANALYTICS_FILE, true );
 	}
 }
