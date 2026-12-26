@@ -145,6 +145,7 @@ On top of STANDARDS.md §1. The category norm (Statify, Koko) is the same or str
    - [ ] Given a range, when the owner presses "Export CSV", then a CSV downloads with columns `date,path,views` and a second with `date,referrer,views`, UTF-8, one header row, for that range only.
    - [ ] Given a request without the capability or without a valid nonce, then nothing is exported.
    - [ ] Given 1,000,000 page-day rows, then the export streams in batches without running out of memory (large fixture).
+   - [ ] Given a read fails part way, then the file ends with a row `# Export incomplete: reading the analytics tables failed. Try again.` (its other cells empty), so an owner never takes a short file for a whole one.
 6. **F6. Clear all data.**
    - [ ] Given the owner presses "Clear all data" and confirms, then all count rows and the buffer are empty; settings are kept.
    - [ ] Given they cancel, then nothing changes.

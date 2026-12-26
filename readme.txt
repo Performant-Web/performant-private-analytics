@@ -17,3 +17,4 @@ Performant Private Analytics is in development and not yet released.
 
 = 0.1.0 =
 * In development. Copy diagnostics on the Tools tab and in Site Health.
+* CSV export: a read that fails part way now ends the file with a `# Export incomplete` line. Large-fixture test runs on PHP 8.0 and 8.1.
