@@ -1,9 +1,12 @@
+import type { Browser } from '@playwright/test';
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { wpCli } from './utils/debug-log';
+import { createSpecPost, deleteSpecPost, flushHits, todaysViews, visitAsLoggedOut } from './utils/visit';
 
-// SPEC §11/§12 conflict run: a cached or optimised page still counts once per load. Each plugin is
-// activated alone for its case. A plugin the dev image lacks has its case skipped; nothing is downloaded.
-let PATH = '/compat-spec-post/';
+// SPEC §11/§12 conflict run: a cached or optimised page still counts once per load. The baseline
+// case runs with no plugin and always runs, so CI checks the counting even when the plugin cases skip.
+// Each plugin is activated alone for its case. A plugin the dev image lacks has its case skipped;
+// nothing is downloaded.
 
 type Kind = 'cache' | 'optimiser';
 interface Case {
@@ -28,24 +31,48 @@ function installed( slug: string ): boolean {
 	return wpCli( `plugin is-installed ${ slug } && echo yes || echo no` ).trim().endsWith( 'yes' );
 }
 
-function views(): number {
-	const out = wpCli(
-		`eval 'global $wpdb; $p = $wpdb->prefix . "perfanalytics_"; echo (int) $wpdb->get_var( "SELECT d.views FROM {$p}page_days d JOIN {$p}paths x ON x.id = d.path_id WHERE x.path = \\"${ PATH }\\" AND d.day = \\"" . wp_date( "Y-m-d" ) . "\\"" );'`
-	);
-	return parseInt( out.trim().split( '\n' ).pop() ?? '0', 10 ) || 0;
+/**
+ * Two logged-out loads of the post. Each load sends exactly one hit to the site's own host, and the
+ * day's views rise by two. A marker, when given, must appear in the second body: a cache served it.
+ */
+async function expectTwoLoadsCountedTwice( browser: Browser, baseURL: string | undefined, path: string, marker?: RegExp ): Promise< void > {
+	flushHits(); // Start from an empty buffer.
+	const before = todaysViews( path );
+	const site = new URL( baseURL ?? 'http://localhost' ).host;
+	const bodies: string[] = [];
+
+	for ( let load = 0; load < 2; load++ ) {
+		const visit = await visitAsLoggedOut( browser, path, site );
+		bodies.push( visit.body );
+		expect( visit.hits ).toHaveLength( 1 );
+		expect( new URL( visit.hits[ 0 ] ).host ).toBe( site );
+		await visit.close();
+	}
+
+	if ( marker ) {
+		expect( bodies[ 1 ] ).toMatch( marker );
+	}
+
+	flushHits();
+	expect( todaysViews( path ) ).toBe( before + 2 );
 }
 
 test.describe( 'Conflict run: a cached or optimised page still counts once', () => {
 	let postId = 0;
+	let postPath = '';
 
 	test.beforeAll( async ( { requestUtils } ) => {
-		const post = await requestUtils.createPost( { title: 'Compat spec post', slug: 'compat-spec-post', content: 'Count me.', status: 'publish', comment_status: 'closed' } );
+		const post = await createSpecPost( { requestUtils }, 'Compat spec post', 'compat-spec-post' );
 		postId = post.id;
-		PATH = new URL( post.link ).pathname;
+		postPath = post.path;
 	} );
 
 	test.afterAll( async ( { requestUtils } ) => {
-		await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/posts/${ postId }`, params: { force: true } } );
+		await deleteSpecPost( { requestUtils }, postId );
+	} );
+
+	test( 'no conflict plugin: two loads count twice', async ( { browser, baseURL } ) => {
+		await expectTwoLoadsCountedTwice( browser, baseURL, postPath );
 	} );
 
 	for ( const c of CASES ) {
@@ -54,37 +81,7 @@ test.describe( 'Conflict run: a cached or optimised page still counts once', () 
 			wpCli( `plugin activate ${ c.slug }` );
 			try {
 				wpCli( `eval '${ c.setup }'` );
-				wpCli( 'cron event run perfanalytics_flush' );
-				const before = views();
-				const site = new URL( baseURL ?? 'http://localhost' ).host;
-				const bodies: string[] = [];
-
-				for ( let load = 0; load < 2; load++ ) {
-					const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
-					const page = await visitor.newPage();
-					await page.addInitScript( () => Object.defineProperty( navigator, 'webdriver', { get: () => false } ) );
-					const hits: string[] = [];
-					page.on( 'request', ( request ) => {
-						const url = new URL( request.url() );
-						if ( request.method() === 'POST' && url.pathname.endsWith( '/performant-private-analytics/v1/hit' ) ) {
-							hits.push( url.host );
-						}
-					} );
-					const hit = page.waitForResponse( ( r ) => r.url().includes( '/performant-private-analytics/v1/hit' ) );
-					const response = await page.goto( PATH );
-					bodies.push( ( await response?.text() ) ?? '' );
-					await hit;
-					await page.waitForLoadState( 'load' );
-					expect( hits ).toEqual( [ site ] );
-					await visitor.close();
-				}
-
-				if ( c.kind === 'cache' && c.marker ) {
-					expect( bodies[ 1 ] ).toMatch( c.marker ); // The second load was served by the plugin's cache.
-				}
-
-				wpCli( 'cron event run perfanalytics_flush' );
-				expect( views() ).toBe( before + 2 );
+				await expectTwoLoadsCountedTwice( browser, baseURL, postPath, c.marker );
 			} finally {
 				wpCli( `plugin deactivate ${ c.slug }` );
 			}
