@@ -160,10 +160,48 @@ class CleanerTest extends WP_UnitTestCase {
 		global $wpdb;
 		$names = Tables::names();
 		$day   = $this->ago( '-1 day' );
-		$wpdb->query( "INSERT INTO {$names['paths']} (id, path) VALUES (1, '/used'), (2, '/unused')" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$wpdb->query( "INSERT INTO {$names['page_days']} (day, path_id, views) VALUES ('{$day}', 1, 1)" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "INSERT INTO {$names['paths']} (id, path) VALUES (1, '/unused'), (2, '/used')" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "INSERT INTO {$names['page_days']} (day, path_id, views) VALUES ('{$day}', 2, 1)" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		( new Cleaner() )->run();
 		$this->assertSame( array( '/used' ), $wpdb->get_col( "SELECT path FROM {$names['paths']}" ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
+	 * A path a flush has just inserted, not yet counted, has a higher id than every counted path, so it survives.
+	 */
+	public function test_path_inserted_by_a_flush_but_not_yet_counted_survives(): void {
+		global $wpdb;
+		$names = Tables::names();
+		$day   = $this->ago( '-1 day' );
+		$wpdb->query( "INSERT INTO {$names['paths']} (id, path) VALUES (1, '/used'), (2, '/being-flushed')" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "INSERT INTO {$names['page_days']} (day, path_id, views) VALUES ('{$day}', 1, 1)" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		( new Cleaner() )->run();
+		$this->assertSame( array( '/used', '/being-flushed' ), $wpdb->get_col( "SELECT path FROM {$names['paths']} ORDER BY id" ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
+	 * An orphan older than the newest counted path is still deleted.
+	 */
+	public function test_older_orphan_below_the_newest_counted_path_is_deleted(): void {
+		global $wpdb;
+		$names = Tables::names();
+		$day   = $this->ago( '-1 day' );
+		$wpdb->query( "INSERT INTO {$names['paths']} (id, path) VALUES (1, '/old-orphan'), (2, '/used')" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "INSERT INTO {$names['page_days']} (day, path_id, views) VALUES ('{$day}', 2, 1)" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		( new Cleaner() )->run();
+		$this->assertSame( array( '/used' ), $wpdb->get_col( "SELECT path FROM {$names['paths']}" ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
+	 * With no page-day rows at all there is no bound, so the orphan step deletes nothing.
+	 */
+	public function test_orphans_wait_when_page_days_is_empty(): void {
+		global $wpdb;
+		$names = Tables::names();
+		$wpdb->query( "INSERT INTO {$names['paths']} (id, path) VALUES (1, '/pending')" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		( new Cleaner() )->run();
+		$this->assertSame( array( '/pending' ), $wpdb->get_col( "SELECT path FROM {$names['paths']}" ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$this->assertSame( '', get_option( 'perfanalytics_state' )['last_error'] );
 	}
 
 	public function test_time_budget_queues_one_event_and_the_next_run_finishes(): void {

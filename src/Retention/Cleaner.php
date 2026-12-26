@@ -163,13 +163,23 @@ final class Cleaner {
 	}
 
 	/**
-	 * Delete paths no page-day row uses, in batches.
+	 * Delete paths no page-day row uses, in batches. Only ids up to the newest counted path are candidates: a flush
+	 * inserts a new path before its page-day rows, and that path has a higher id, so a later run takes it.
 	 *
 	 * @param array<string,string> $names Table names.
 	 * @return bool False when the run should end.
 	 */
 	private function delete_orphans( array $names ): bool {
-		$sql = "DELETE FROM {$names['paths']} WHERE NOT EXISTS (SELECT 1 FROM {$names['page_days']} d WHERE d.path_id = {$names['paths']}.id) LIMIT " . self::BATCH; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		global $wpdb;
+		Tables::clear_error();
+		$newest = $wpdb->get_var( "SELECT MAX(path_id) FROM {$names['page_days']}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		if ( Tables::has_error() ) {
+			return false;
+		}
+		if ( null === $newest ) {
+			return true;
+		}
+		$sql = $wpdb->prepare( "DELETE FROM {$names['paths']} WHERE id <= %d AND NOT EXISTS (SELECT 1 FROM {$names['page_days']} d WHERE d.path_id = {$names['paths']}.id) LIMIT " . self::BATCH, (int) $newest ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 		return $this->batches( $sql );
 	}
 
