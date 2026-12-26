@@ -38,6 +38,7 @@ final class Plugin {
 		Admin\AnalyticsScreen::register();
 		Admin\Tools::register();
 		Admin\Diagnostics::register();
+		Admin\PrivacyText::register();
 		Export\Csv::register();
 
 		add_action( 'before_woocommerce_init', array( self::class, 'declare_woocommerce_compatibility' ) );
