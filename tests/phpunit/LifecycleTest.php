@@ -73,8 +73,10 @@ class LifecycleTest extends WP_UnitTestCase {
 
 		wp_cache_delete( 'alloptions', 'options' );
 		$autoloaded = wp_load_alloptions();
+		// The version is read on every wp-admin screen, so it autoloads too (SPEC §9, §10).
 		$this->assertArrayHasKey( 'perfanalytics_count_logged_in', $autoloaded );
-		foreach ( array( 'perfanalytics_retention_months', 'perfanalytics_state', 'perfanalytics_db_version' ) as $option ) {
+		$this->assertArrayHasKey( 'perfanalytics_db_version', $autoloaded );
+		foreach ( array( 'perfanalytics_retention_months', 'perfanalytics_state' ) as $option ) {
 			$this->assertArrayNotHasKey( $option, $autoloaded, $option );
 		}
 
@@ -107,6 +109,24 @@ class LifecycleTest extends WP_UnitTestCase {
 		Lifecycle::maybe_upgrade();
 		$this->assertSame( array(), Tables::verify() );
 		$this->assertSame( Lifecycle::DB_VERSION, get_option( 'perfanalytics_db_version' ) );
+	}
+
+	public function test_admin_init_with_the_current_version_adds_no_query_on_a_cold_cache() {
+		// Every wp-admin screen runs admin_init (SPEC §10: other admin screens get +0 queries), so
+		// the stored version must come with the autoloaded options, not cost a query of its own.
+		Lifecycle::activate();
+		wp_cache_flush();
+		wp_load_alloptions();
+		$queries = array();
+		$capture = static function ( $query ) use ( &$queries ) {
+			$queries[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $capture );
+		Lifecycle::maybe_upgrade();
+		remove_filter( 'query', $capture );
+
+		$this->assertSame( array(), $queries );
 	}
 
 	public function test_admin_init_with_the_current_version_touches_no_table() {

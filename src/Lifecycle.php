@@ -226,7 +226,8 @@ final class Lifecycle {
 				return;
 			}
 		}
-		update_option( 'perfanalytics_db_version', self::DB_VERSION, false );
+		// Autoload: admin_init reads it on every wp-admin screen, and a lone cold read is a query (SPEC §10).
+		update_option( 'perfanalytics_db_version', self::DB_VERSION, true );
 	}
 
 	/**

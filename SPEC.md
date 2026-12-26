@@ -217,7 +217,7 @@ The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 
 | Count logged-in users, `perfanalytics_count_logged_in` | option, autoload **yes** (read on every public page; one boolean) | off | yes |
 | Keep data on uninstall, `perfanalytics_keep_data` | option, autoload off | off | yes (it is the switch itself) |
 | Last flush time, last error, dropped-hit count, oldest kept day after a cap trim (`perfanalytics_state`, one array: `last_flush`, `last_error`, `dropped`, `trimmed_before`) | option, autoload off | none | yes |
-| Schema version (`perfanalytics_db_version`) | option, autoload off | the current version | yes |
+| Schema version (`perfanalytics_db_version`) | option, autoload **yes** (read on every wp-admin screen by the upgrade check; one short string, so other admin screens add no query) | the current version | yes |
 | Paths, page-days, referrer-days | the three tables | empty | yes, unless "keep data" |
 | Buffer files | `uploads/performant-private-analytics/` | none | yes, always |
 | Cron events `perfanalytics_flush` (every minute, schedule `perfanalytics_minute`), `perfanalytics_cleanup` (daily) | WP-Cron | scheduled on activation | yes; also on deactivate |
