@@ -305,21 +305,32 @@ check_budget() {
 	# plugin's, so it is held off in both states. Action Scheduler (a dev-stack
 	# plugin) deletes its migration flag on any plugin's deactivation, which adds
 	# 8 queries to every later load until its migration action runs again (#229).
-	# So our plugin is deactivated with Action Scheduler not loaded, and both
-	# states see the same flag. Kept out of the script below.
+	# So before each side's warm-up the flag is set to complete and due actions
+	# run, which settles the migration in both states alike; the EXIT trap puts
+	# the flag back as it was. Kept out of the script below.
 	# shellcheck disable=SC2016 # expands inside the stack
 	step budget budget.log "$WP_FN
 "'set -e
 		w() { wp_in_stack "$@"; }
 		net=""; [ "$(w eval "echo is_multisite() ? 1 : 0;")" = 1 ] && net=--network
-		queries() { w profile stage --exec='"'"'define( "DISABLE_WP_CRON", true );'"'"' --fields=stage,query_count --format=csv | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }"; }
-		lower() { a=$(queries); b=$(queries); [ "$a" -le "$b" ] && echo "$a" || echo "$b"; }
-		trap "w plugin activate performant-private-analytics $net --quiet" EXIT
+		had=0; orig=""
+		if w option get action_scheduler_migration_status >/dev/null 2>&1; then had=1; orig="$(w option get action_scheduler_migration_status)"; fi
+		restore() { if [ "$had" = 1 ]; then w option update action_scheduler_migration_status "$orig" >/dev/null; else w option delete action_scheduler_migration_status >/dev/null 2>&1 || true; fi; }
+		trap "restore; w plugin activate performant-private-analytics $net --quiet" EXIT
+		settle() { w option update action_scheduler_migration_status complete >/dev/null; w cron event run --due-now >/dev/null 2>&1 || true; }
+		# One load: its stage,query_count rows, then a total line.
+		queries() { w profile stage --exec='"'"'define( "DISABLE_WP_CRON", true );'"'"' --fields=stage,query_count --format=csv | awk -F, "NR > 1 { s += \$2; print } END { print \"total,\" s + 0 }"; }
+		# Two measured loads, each logged to budget.log; LOW gets the lower total.
+		lower() { local label=$1 a b f; f="$(mktemp)"; echo "# $label load 1"; queries >"$f"; cat "$f"; a="$(tail -n1 "$f" | cut -d, -f2)"; echo "# $label load 2"; queries >"$f"; cat "$f"; b="$(tail -n1 "$f" | cut -d, -f2)"; rm -f "$f"; if [ "$a" -le "$b" ]; then LOW=$a; else LOW=$b; fi; }
+		settle
 		queries >/dev/null
-		on=$(lower)
+		lower active; on=$LOW
+		w profile hook --all --spotlight
 		w plugin deactivate performant-private-analytics $net --skip-plugins=action-scheduler --quiet
+		settle
 		queries >/dev/null
-		off=$(lower)
+		lower inactive; off=$LOW
+		w profile hook --all --spotlight
 		echo "front-end queries: active $on, inactive $off"
 		[ "$on" -le "$off" ]'
 	line="$(grep -m1 '^front-end queries:' "$LOGS/budget.log" || tail -n1 "$LOGS/budget.log")"
