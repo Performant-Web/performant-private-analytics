@@ -92,7 +92,7 @@ class AnalyticsScreenTest extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_editor_gets_403_and_no_menu_entry(): void {
+	public function test_editor_gets_403(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
 		$this->assertFalse( current_user_can( AnalyticsScreen::capability() ) );
 		$level = ob_get_level();
@@ -105,6 +105,26 @@ class AnalyticsScreenTest extends WP_UnitTestCase {
 		while ( ob_get_level() > $level ) {
 			ob_end_clean();
 		}
+	}
+
+	/**
+	 * Runs add_menu() on a clean $submenu and returns the slugs listed under Dashboard.
+	 */
+	private function dashboard_menu_slugs(): array {
+		global $submenu;
+		$saved   = $submenu;
+		$submenu = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- add_menu() reads the menu global; restored below.
+		AnalyticsScreen::add_menu();
+		$slugs   = array_column( $submenu['index.php'] ?? array(), 2 );
+		$submenu = $saved; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- put back what was there.
+		return $slugs;
+	}
+
+	public function test_editor_has_no_menu_entry_and_the_filter_adds_it(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertNotContains( AnalyticsScreen::SLUG, $this->dashboard_menu_slugs() );
+		add_filter( 'perfanalytics_view_capability', fn() => 'edit_posts' );
+		$this->assertContains( AnalyticsScreen::SLUG, $this->dashboard_menu_slugs() );
 	}
 
 	public function test_capability_filter_lets_an_editor_in(): void {
