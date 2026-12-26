@@ -11,7 +11,7 @@ See which pages people read and where they came from. No cookies, no IP addresse
 
 == Description ==
 
-Performant Private Analytics counts page views and shows which pages people read and where they came from. It is a wordpress analytics no cookies plugin and privacy friendly analytics: no cookies, no IP addresses stored, nothing sent to anyone.
+Performant Private Analytics counts page views and shows which pages people read and where they came from. If you want wordpress analytics no cookies, this is privacy friendly analytics that runs on your own site: no cookies, no IP addresses stored, nothing sent to anyone.
 
 For each day it stores:
 
@@ -19,7 +19,7 @@ For each day it stores:
 * the domain of the site that linked to it (the referrer domain), not the full address;
 * the number of views.
 
-It never stores an IP address, a user agent, a cookie, a full referrer address, a query string or a row for each visit. It sets no cookies, so it is cookieless analytics, and it needs no cookie banner for its own sake. It also shows referrers and top pages, so you can see where readers came from.
+It never stores an IP address, a user agent, a cookie, a full referrer address, a query string or a row for each visit. It sets no cookies, so it is cookieless analytics. It also shows referrers and top pages, so you can see where readers came from.
 
 It counts on pages served from a page cache, because the counting code is inline and posts to your own site.
 
@@ -73,7 +73,7 @@ Yes. The beacon is inline in the page and posts to your site's own address, so a
 
 = What happens when I deactivate or delete it? =
 
-Deactivating keeps everything. Deleting the plugin removes its tables, settings, buffered views and the uploads folder, unless "Keep data on uninstall" is ticked on the Tools tab.
+Deactivating stops counting and removes its two scheduled jobs; your counts, settings and any views not yet added up are kept. Deleting the plugin removes its tables, settings, buffered views, uploads folder and scheduled jobs. If "Keep data on uninstall" is ticked on the Tools tab, the tables and settings stay; the buffered views and scheduled jobs are still removed.
 
 == External services ==
 

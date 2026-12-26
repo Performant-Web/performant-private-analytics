@@ -27,19 +27,51 @@ class ReadmeTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * Reads a plugin source file, so the readme quotes are checked against the code that prints them.
+	 *
+	 * @param string $relative Path from the plugin folder.
+	 * @return string The file's text.
+	 */
+	private function source( string $relative ): string {
+		$text = file_get_contents( dirname( __DIR__, 2 ) . '/' . $relative ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads our own file.
+		$this->assertIsString( $text );
+		return $text;
+	}
+
 	public function test_quotes_each_status_message_word_for_word(): void {
-		$readme   = $this->readme();
+		$readme = $this->readme();
+		// Each row: the message as the readme shows it, the file that prints it, and the string as that file writes it.
 		$messages = array(
-			'If nothing appears after a logged-out visit, a security plugin may be blocking the REST API, or the theme may not call wp_footer.',
-			'Counts have not been updated for 20 minutes: WP-Cron is not running.',
-			'Counting is paused: the buffer is full because updates have not run',
-			'Counting is paused: the analytics tables are missing or could not be created.',
-			"Counting is paused: the uploads folder can't be written to.",
-			'Counting is paused: saving the counts to the database failed. Views are kept and will be saved on the next update.',
+			array( 'If nothing appears after a logged-out visit, a security plugin may be blocking the REST API, or the theme may not call wp_footer.', 'src/Admin/AnalyticsScreen.php', 'If nothing appears after a logged-out visit, a security plugin may be blocking the REST API, or the theme may not call wp_footer.' ),
+			array( 'Counts have not been updated for 20 minutes: WP-Cron is not running.', 'src/Admin/Status.php', 'Counts have not been updated for %d minutes: WP-Cron is not running.' ),
+			array( 'Counting is paused: the buffer is full because updates have not run', 'src/Admin/Status.php', 'Counting is paused: the buffer is full because updates have not run' ),
+			array( 'Counting is paused: the analytics tables are missing or could not be created.', 'src/Admin/Status.php', 'Counting is paused: the analytics tables are missing or could not be created.' ),
+			array( "Counting is paused: the uploads folder can't be written to.", 'src/Admin/Status.php', "Counting is paused: the uploads folder can't be written to." ),
+			array( 'Counting is paused: saving the counts to the database failed. Views are kept and will be saved on the next update.', 'src/Admin/Status.php', 'Counting is paused: saving the counts to the database failed. Views are kept and will be saved on the next update.' ),
 		);
-		foreach ( $messages as $message ) {
+		foreach ( $messages as $row ) {
+			[ $message, $file, $source_text ] = $row;
 			$this->assertStringContainsString( $message, $readme );
+			$this->assertStringContainsString( $source_text, $this->source( $file ), "Readme quotes a message that {$file} no longer prints." );
 		}
+	}
+
+	public function test_says_what_uninstall_keeps(): void {
+		$this->assertStringContainsString(
+			'If "Keep data on uninstall" is ticked on the Tools tab, the tables and settings stay; the buffered views and scheduled jobs are still removed.',
+			$this->readme()
+		);
+	}
+
+	public function test_describes_deactivation_as_the_spec_does(): void {
+		$readme = $this->readme();
+		$this->assertStringContainsString( 'Deactivating stops counting and removes its two scheduled jobs; your counts, settings and any views not yet added up are kept.', $readme );
+		$this->assertStringNotContainsString( 'Deactivating keeps everything', $readme );
+	}
+
+	public function test_makes_no_cookie_banner_claim(): void {
+		$this->assertStringNotContainsStringIgnoringCase( 'cookie banner', $this->readme() );
 	}
 
 	public function test_has_the_faq_questions(): void {
