@@ -237,6 +237,81 @@ class CleanerTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_not_found_rows_older_than_retention_are_deleted(): void {
+		global $wpdb;
+		update_option( 'perfanalytics_retention_months', 1 );
+		$names = Tables::names();
+		$wpdb->query( "INSERT INTO {$names['paths']} (id, path) VALUES (1, '/old-404'), (2, '/new-404')" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "INSERT INTO {$names['notfound_days']} (day, path_id, views) VALUES ('{$this->ago( '-2 months' )}', 1, 1), ('{$this->ago( '-1 day' )}', 2, 1)" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		( new Cleaner() )->run();
+		$this->assertSame( 1, $this->rows( 'notfound_days' ) );
+		$this->assertSame( $this->ago( '-1 day' ), $wpdb->get_var( "SELECT day FROM {$names['notfound_days']}" ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
+	 * Whole days go, oldest first, and a not-found trim leaves the page-list note (trimmed_before) alone.
+	 */
+	public function test_not_found_cap_removes_oldest_whole_days_without_a_note(): void {
+		global $wpdb;
+		$names  = Tables::names();
+		$values = array();
+		for ( $i = 1; $i <= 5; $i++ ) {
+			$values[] = "({$i}, '/404-{$i}')";
+		}
+		$wpdb->query( "INSERT INTO {$names['paths']} (id, path) VALUES " . implode( ',', $values ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		foreach ( array( '-3 days', '-2 days', '-1 day' ) as $modifier ) {
+			$day    = $this->ago( $modifier );
+			$values = array();
+			for ( $i = 1; $i <= 5; $i++ ) {
+				$values[] = "('{$day}', {$i}, 1)";
+			}
+			$wpdb->query( "INSERT INTO {$names['notfound_days']} (day, path_id, views) VALUES " . implode( ',', $values ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		}
+		$this->run_recorded( new Cleaner( 1000000, 500000, 20, 10 ) );
+		$this->assertSame( 10, $this->rows( 'notfound_days' ) );
+		$this->assertSame( $this->ago( '-2 days' ), $wpdb->get_var( "SELECT MIN(day) FROM {$names['notfound_days']}" ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$this->assertSame( '', get_option( 'perfanalytics_state' )['trimmed_before'] );
+		$this->assertLessThanOrEqual( 500, max( $this->deleted ) );
+	}
+
+	/**
+	 * A path only a not-found row uses is kept; a path no row uses is deleted.
+	 */
+	public function test_path_used_only_by_not_found_is_kept_and_unused_path_is_deleted(): void {
+		global $wpdb;
+		$names = Tables::names();
+		$day   = $this->ago( '-1 day' );
+		$wpdb->query( "INSERT INTO {$names['paths']} (id, path) VALUES (1, '/404-only'), (2, '/unused'), (3, '/used')" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "INSERT INTO {$names['notfound_days']} (day, path_id, views) VALUES ('{$day}', 1, 1)" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "INSERT INTO {$names['page_days']} (day, path_id, views) VALUES ('{$day}', 3, 1)" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		( new Cleaner() )->run();
+		$this->assertSame( array( '/404-only', '/used' ), $wpdb->get_col( "SELECT path FROM {$names['paths']} ORDER BY id" ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
+	 * 100,000 kept plus 1,000 extra not-found rows over 101 days: the oldest whole day goes, and the table ends at or under the cap.
+	 */
+	public function test_large_not_found_table_is_trimmed_to_the_default_cap(): void {
+		global $wpdb;
+		$names  = Tables::names();
+		$values = array();
+		for ( $i = 1; $i <= 1000; $i++ ) {
+			$values[] = "({$i}, '/404-" . $i . "')";
+		}
+		$wpdb->query( "INSERT INTO {$names['paths']} (id, path) VALUES " . implode( ',', $values ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		for ( $d = 1; $d <= 101; $d++ ) {
+			$day    = $this->ago( "-{$d} days" );
+			$values = array();
+			for ( $i = 1; $i <= 1000; $i++ ) {
+				$values[] = "('{$day}', {$i}, 1)";
+			}
+			$wpdb->query( "INSERT INTO {$names['notfound_days']} (day, path_id, views) VALUES " . implode( ',', $values ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		}
+		$this->run_recorded( new Cleaner() );
+		$this->assertLessThanOrEqual( 100000, $this->rows( 'notfound_days' ) );
+		$this->assertLessThanOrEqual( 500, max( $this->deleted ) );
+	}
+
 	public function test_missing_tables_end_the_run_quietly(): void {
 		$this->drop_all();
 		( new Cleaner() )->run();

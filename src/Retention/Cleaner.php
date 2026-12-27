@@ -42,6 +42,13 @@ final class Cleaner {
 	private int $referrer_cap;
 
 	/**
+	 * Not-found row cap.
+	 *
+	 * @var int
+	 */
+	private int $notfound_cap;
+
+	/**
 	 * Seconds one run may spend.
 	 *
 	 * @var int
@@ -61,11 +68,13 @@ final class Cleaner {
 	 * @param int $page_cap     Page-day cap (SPEC §9).
 	 * @param int $referrer_cap Referrer-day cap (SPEC §9).
 	 * @param int $budget       Seconds per run (SPEC §10).
+	 * @param int $notfound_cap Not-found row cap (SPEC §9, F11).
 	 */
-	public function __construct( int $page_cap = 1000000, int $referrer_cap = 500000, int $budget = 20 ) {
+	public function __construct( int $page_cap = 1000000, int $referrer_cap = 500000, int $budget = 20, int $notfound_cap = 100000 ) {
 		$this->page_cap     = $page_cap;
 		$this->referrer_cap = $referrer_cap;
 		$this->budget       = $budget;
+		$this->notfound_cap = $notfound_cap;
 	}
 
 	/**
@@ -92,8 +101,10 @@ final class Cleaner {
 			$steps = array(
 				fn() => $this->delete_before( $names['page_days'], $this->cutoff() ),
 				fn() => $this->delete_before( $names['referrer_days'], $this->cutoff() ),
+				fn() => $this->delete_before( $names['notfound_days'], $this->cutoff() ),
 				fn() => $this->trim_to_cap( $names['page_days'], $this->page_cap ),
 				fn() => $this->trim_to_cap( $names['referrer_days'], $this->referrer_cap ),
+				fn() => $this->trim_to_cap( $names['notfound_days'], $this->notfound_cap, false ),
 				fn() => $this->delete_orphans( $names ),
 			);
 			foreach ( $steps as $step ) {
@@ -132,9 +143,10 @@ final class Cleaner {
 	 *
 	 * @param string $table Table.
 	 * @param int    $cap   Row cap.
+	 * @param bool   $note  Whether the trim sets trimmed_before (the page and referrer lists only, SPEC §8 F8).
 	 * @return bool False when the run should end.
 	 */
-	private function trim_to_cap( string $table, int $cap ): bool {
+	private function trim_to_cap( string $table, int $cap, bool $note = true ): bool {
 		global $wpdb;
 		$counts = $wpdb->get_results( "SELECT day, COUNT(*) AS n FROM {$table} GROUP BY day ORDER BY day ASC" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 		if ( ! is_array( $counts ) || Tables::has_error() ) {
@@ -156,15 +168,16 @@ final class Cleaner {
 			? "DELETE FROM {$table} ORDER BY day ASC LIMIT " . self::BATCH // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			: $wpdb->prepare( "DELETE FROM {$table} WHERE day < %s ORDER BY day ASC LIMIT " . self::BATCH, $cut ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 		$ok  = $this->batches( $sql );
-		if ( '' !== $cut ) {
+		if ( $note && '' !== $cut ) {
 			$this->record_trimmed( $cut );
 		}
 		return $ok;
 	}
 
 	/**
-	 * Delete paths no page-day row uses, in batches. Only ids up to the newest counted path are candidates: a flush
-	 * inserts a new path before its page-day rows, and that path has a higher id, so a later run takes it.
+	 * Delete paths that neither page-day nor not-found rows use, in batches. Only ids up to the newest counted path
+	 * (either table) are candidates: a flush inserts a new path before its rows, and that path has a higher id, so a
+	 * later run takes it.
 	 *
 	 * @param array<string,string> $names Table names.
 	 * @return bool False when the run should end.
@@ -172,14 +185,16 @@ final class Cleaner {
 	private function delete_orphans( array $names ): bool {
 		global $wpdb;
 		Tables::clear_error();
-		$newest = $wpdb->get_var( "SELECT MAX(path_id) FROM {$names['page_days']}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$newest_page     = (int) $wpdb->get_var( "SELECT COALESCE(MAX(path_id), 0) FROM {$names['page_days']}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$newest_notfound = (int) $wpdb->get_var( "SELECT COALESCE(MAX(path_id), 0) FROM {$names['notfound_days']}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 		if ( Tables::has_error() ) {
 			return false;
 		}
-		if ( null === $newest ) {
+		$newest = max( $newest_page, $newest_notfound );
+		if ( $newest <= 0 ) {
 			return true;
 		}
-		$sql = $wpdb->prepare( "DELETE FROM {$names['paths']} WHERE id <= %d AND NOT EXISTS (SELECT 1 FROM {$names['page_days']} d WHERE d.path_id = {$names['paths']}.id) LIMIT " . self::BATCH, (int) $newest ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$sql = $wpdb->prepare( "DELETE FROM {$names['paths']} WHERE id <= %d AND NOT EXISTS (SELECT 1 FROM {$names['page_days']} d WHERE d.path_id = {$names['paths']}.id) AND NOT EXISTS (SELECT 1 FROM {$names['notfound_days']} n WHERE n.path_id = {$names['paths']}.id) LIMIT " . self::BATCH, $newest ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 		return $this->batches( $sql );
 	}
 
