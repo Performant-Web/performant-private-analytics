@@ -78,7 +78,7 @@ final class Tools {
 	public static function handle_settings_rest( WP_REST_Request $request ) {
 		$params = $request->get_json_params();
 		$params = is_array( $params ) ? $params : array();
-		$saved  = self::save( $params['retention_months'] ?? null, $params['count_logged_in'] ?? false, $params['keep_data'] ?? false );
+		$saved  = self::save( $params['retention_months'] ?? null, $params['count_logged_in'] ?? false, $params['keep_data'] ?? false, $params['count_other'] ?? false );
 		return is_wp_error( $saved ) ? $saved : new WP_REST_Response( $saved );
 	}
 
@@ -91,34 +91,39 @@ final class Tools {
 			wp_die( esc_html__( 'You are not allowed to do this.', 'performant-private-analytics' ), '', array( 'response' => 403 ) );
 		}
 		$months = isset( $_POST['retention_months'] ) ? sanitize_text_field( wp_unslash( $_POST['retention_months'] ) ) : null; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-		$saved  = self::save( $months, isset( $_POST['count_logged_in'] ), isset( $_POST['keep_data'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$saved  = self::save( $months, isset( $_POST['count_logged_in'] ), isset( $_POST['keep_data'] ), isset( $_POST['count_other'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		wp_safe_redirect( add_query_arg( 'perfanalytics_settings', is_wp_error( $saved ) ? 'bad_retention' : 'saved', admin_url( 'index.php?page=' . AnalyticsScreen::SLUG . '&tab=settings' ) ) );
 		exit;
 	}
 
 	/**
-	 * Validate, then store all three. Nothing is stored when retention is not a whole number of 1 to 120.
+	 * Validate, then store all four. Nothing is stored when retention is not a whole number of 1 to 120.
 	 *
-	 * @param mixed $months        Months to keep.
-	 * @param mixed $count_in      Count logged-in users.
-	 * @param mixed $keep_data     Keep data on uninstall.
-	 * @return array{retention_months:int,count_logged_in:bool,keep_data:bool}|WP_Error
+	 * @param mixed $months      Months to keep.
+	 * @param mixed $count_in    Count logged-in users.
+	 * @param mixed $keep_data   Keep data on uninstall.
+	 * @param mixed $count_other Count 404 and search-result pages (SPEC §8 F11).
+	 * @return array{retention_months:int,count_logged_in:bool,keep_data:bool,count_other:bool}|WP_Error
 	 */
-	public static function save( $months, $count_in, $keep_data ) {
+	public static function save( $months, $count_in, $keep_data, $count_other = false ) {
 		$whole = is_int( $months ) || ( is_string( $months ) && 1 === preg_match( '/^\d{1,4}$/', $months ) );
 		$whole = $whole ? (int) $months : 0;
 		if ( $whole < 1 || $whole > 120 ) {
 			return new WP_Error( 'perfanalytics_bad_retention', __( 'Keep data for must be a whole number of months from 1 to 120.', 'performant-private-analytics' ), array( 'status' => 400 ) );
 		}
-		$count_in  = true === $count_in || 'true' === $count_in || '1' === $count_in || 1 === $count_in;
-		$keep_data = true === $keep_data || 'true' === $keep_data || '1' === $keep_data || 1 === $keep_data;
+		$count_in    = true === $count_in || 'true' === $count_in || '1' === $count_in || 1 === $count_in;
+		$keep_data   = true === $keep_data || 'true' === $keep_data || '1' === $keep_data || 1 === $keep_data;
+		$count_other = true === $count_other || 'true' === $count_other || '1' === $count_other || 1 === $count_other;
 		update_option( 'perfanalytics_retention_months', $whole, false );
 		update_option( 'perfanalytics_count_logged_in', $count_in ? '1' : '0', true );
 		update_option( 'perfanalytics_keep_data', $keep_data ? '1' : '0', false );
+		// Read on every public 404 and search page, so autoloaded (SPEC §9).
+		update_option( 'perfanalytics_count_other', $count_other ? '1' : '0', true );
 		return array(
 			'retention_months' => $whole,
 			'count_logged_in'  => $count_in,
 			'keep_data'        => $keep_data,
+			'count_other'      => $count_other,
 		);
 	}
 
@@ -222,6 +227,7 @@ final class Tools {
 		echo '<input type="number" id="perfanalytics-retention" name="retention_months" min="1" max="120" step="1" class="small-text" value="' . esc_attr( (string) $months ) . '" aria-describedby="perfanalytics-retention-help"> ' . esc_html__( 'months', 'performant-private-analytics' );
 		echo '<p class="description" id="perfanalytics-retention-help">' . esc_html__( 'Older daily counts are deleted once a day.', 'performant-private-analytics' ) . '</p></td></tr>';
 		self::checkbox_row( 'count_logged_in', __( 'Count logged-in users', 'performant-private-analytics' ), __( 'Off: views by anyone logged in are not counted.', 'performant-private-analytics' ), '1' === get_option( 'perfanalytics_count_logged_in', '0' ) );
+		self::checkbox_row( 'count_other', __( 'Also count 404 and search-result pages', 'performant-private-analytics' ), __( 'Off: pages not found and search results are not counted. Search terms are never stored.', 'performant-private-analytics' ), '1' === get_option( 'perfanalytics_count_other', '0' ) );
 		self::checkbox_row( 'keep_data', __( 'Keep data on uninstall', 'performant-private-analytics' ), __( 'Leave the counts and settings in the database when the plugin is deleted.', 'performant-private-analytics' ), '1' === get_option( 'perfanalytics_keep_data', '0' ) );
 		echo '</tbody></table>';
 		submit_button( __( 'Save settings', 'performant-private-analytics' ) );

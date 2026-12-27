@@ -8,6 +8,7 @@
 namespace Performant\PrivateAnalytics\Tests;
 
 use Performant\PrivateAnalytics\Admin\Tools;
+use Performant\PrivateAnalytics\Store\Tables;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_UnitTestCase;
@@ -24,6 +25,8 @@ class SettingsTest extends WP_UnitTestCase {
 		update_option( 'perfanalytics_retention_months', 24, false );
 		update_option( 'perfanalytics_count_logged_in', '0', true );
 		update_option( 'perfanalytics_keep_data', '0', false );
+		update_option( 'perfanalytics_count_other', '0', true );
+		Tables::install();
 	}
 
 	/**
@@ -46,6 +49,7 @@ class SettingsTest extends WP_UnitTestCase {
 		$this->assertSame( 24, (int) get_option( 'perfanalytics_retention_months' ) );
 		$this->assertSame( '0', get_option( 'perfanalytics_count_logged_in' ) );
 		$this->assertSame( '0', get_option( 'perfanalytics_keep_data' ) );
+		$this->assertSame( '0', get_option( 'perfanalytics_count_other' ) );
 	}
 
 	public function test_saving_stores_values_and_autoload(): void {
@@ -62,6 +66,7 @@ class SettingsTest extends WP_UnitTestCase {
 				'retention_months' => 6,
 				'count_logged_in'  => true,
 				'keep_data'        => true,
+				'count_other'      => false,
 			),
 			$response->get_data()
 		);
@@ -102,6 +107,7 @@ class SettingsTest extends WP_UnitTestCase {
 				'retention_months' => $value,
 				'count_logged_in'  => true,
 				'keep_data'        => true,
+				'count_other'      => true,
 			)
 		);
 		$this->assertSame( 400, $response->get_status() );
@@ -110,6 +116,79 @@ class SettingsTest extends WP_UnitTestCase {
 		$this->assert_unchanged();
 		$this->assertTrue( is_wp_error( Tools::save( (string) $value, true, true ) ) );
 		$this->assert_unchanged();
+	}
+
+	public function test_count_other_is_stored_autoloaded_and_answered(): void {
+		$response = $this->post(
+			array(
+				'retention_months' => 24,
+				'count_other'      => true,
+			)
+		);
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( $response->get_data()['count_other'] );
+		$this->assertSame( '1', get_option( 'perfanalytics_count_other' ) );
+		wp_cache_delete( 'alloptions', 'options' );
+		$this->assertArrayHasKey( 'perfanalytics_count_other', wp_load_alloptions() );
+	}
+
+	public function test_count_other_absent_means_off(): void {
+		update_option( 'perfanalytics_count_other', '1', true );
+		$response = $this->post( array( 'retention_months' => 24 ) );
+		$this->assertFalse( $response->get_data()['count_other'] );
+		$this->assertSame( '0', get_option( 'perfanalytics_count_other' ) );
+	}
+
+	public function test_form_save_maps_count_other_to_the_stored_value(): void {
+		$this->assertSame( true, Tools::save( '24', false, false, true )['count_other'] );
+		$this->assertSame( '1', get_option( 'perfanalytics_count_other' ) );
+		$this->assertSame( false, Tools::save( '24', false, false, false )['count_other'] );
+		$this->assertSame( '0', get_option( 'perfanalytics_count_other' ) );
+	}
+
+	public function test_turning_count_other_off_deletes_no_not_found_rows(): void {
+		Tables::upsert_notfound_days( array( array( gmdate( 'Y-m-d' ), 1, 3 ) ) );
+		$table  = Tables::names()['notfound_days'];
+		$before = (int) $GLOBALS['wpdb']->get_var( "SELECT COUNT(*) FROM {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$this->assertGreaterThan( 0, $before );
+		update_option( 'perfanalytics_count_other', '1', true );
+		$this->post(
+			array(
+				'retention_months' => 24,
+				'count_other'      => false,
+			)
+		);
+		$this->assertSame( '0', get_option( 'perfanalytics_count_other' ) );
+		$this->assertSame( $before, (int) $GLOBALS['wpdb']->get_var( "SELECT COUNT(*) FROM {$table}" ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery
+	}
+
+	public function test_settings_tab_checks_the_count_other_box_when_on(): void {
+		update_option( 'perfanalytics_count_other', '1', true );
+		ob_start();
+		Tools::render_settings();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<input type="checkbox" id="perfanalytics-count_other" name="count_other" value="1" checked=.checked.>/', $html );
+		$this->assertStringContainsString( 'Also count 404 and search-result pages', $html );
+		$this->assertStringContainsString( 'Search terms are never stored.', $html );
+	}
+
+	public function test_settings_tab_leaves_the_count_other_box_unchecked_when_off(): void {
+		ob_start();
+		Tools::render_settings();
+		$html = (string) ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<input type="checkbox" id="perfanalytics-count_other" name="count_other" value="1">/', $html );
+	}
+
+	public function test_subscriber_is_refused_count_other(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$response = $this->post(
+			array(
+				'retention_months' => 24,
+				'count_other'      => true,
+			)
+		);
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( '0', get_option( 'perfanalytics_count_other' ) );
 	}
 
 	public function test_the_form_path_accepts_digit_strings_and_the_limits(): void {
