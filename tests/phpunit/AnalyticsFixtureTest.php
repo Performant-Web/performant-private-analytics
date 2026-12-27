@@ -64,6 +64,17 @@ class AnalyticsFixtureTest extends WP_UnitTestCase {
 		$this->assertSame( '120', $this->scalar( "SELECT COUNT(DISTINCT day) FROM {$names['page_days']}" ) );
 	}
 
+	public function test_notfound_fixtures_add_rows_and_leave_the_rest(): void {
+		$names = Tables::names();
+		AnalyticsFixture::seed_small();
+		$this->assertSame( 120, AnalyticsFixture::seed_notfound_small() );
+		$this->assertSame( '120', $this->scalar( "SELECT COUNT(*) FROM {$names['notfound_days']}" ) );
+		$this->assertSame( '20', $this->scalar( "SELECT COUNT(*) FROM {$names['page_days']} WHERE day = ( SELECT MAX(day) FROM {$names['page_days']} )" ) );
+		$this->assertSame( '1', $this->scalar( "SELECT COUNT(*) FROM {$names['paths']} WHERE path = '(search)'" ) );
+		AnalyticsFixture::seed_notfound_large( 3000 );
+		$this->assertSame( '3120', $this->scalar( "SELECT COUNT(*) FROM {$names['notfound_days']}" ) );
+	}
+
 	public function test_small_fixture_is_deterministic(): void {
 		AnalyticsFixture::seed_small();
 		$first = $this->checksum();

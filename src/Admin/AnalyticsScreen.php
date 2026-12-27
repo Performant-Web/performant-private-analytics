@@ -172,15 +172,37 @@ final class AnalyticsScreen {
 		self::size_line( $query );
 		self::trim_note();
 		self::chart( $days, $range );
-		echo '<div class="perfanalytics-lists">';
 		$args = array(
 			'range' => '' === $preset ? '30d' : $preset,
 			'from'  => $from,
 			'to'    => $to,
 		);
+		if ( true === $query->shows_notfound() ) {
+			self::searches_line( $query, $range );
+		}
+		echo '<div class="perfanalytics-lists">';
 		self::top_list( $query, 'pages', $range, $args );
 		self::top_list( $query, 'referrers', $range, $args );
+		if ( true === $query->shows_notfound() ) {
+			self::top_list( $query, 'notfound', $range, $args );
+		}
 		echo '</div>';
+	}
+
+	/**
+	 * "Searches: n" for the range (SPEC §8 F11).
+	 *
+	 * @param Query                        $query The query.
+	 * @param array{from:string,to:string} $range The range.
+	 */
+	private static function searches_line( Query $query, array $range ): void {
+		$n = $query->searches( $range['from'], $range['to'] );
+		if ( is_wp_error( $n ) ) {
+			echo '<p class="perfanalytics-error">' . esc_html__( "The numbers can't be read right now.", 'performant-private-analytics' ) . '</p>';
+			return;
+		}
+		/* translators: %s: number of search-result views. */
+		echo '<p class="perfanalytics-searches">' . esc_html( sprintf( __( 'Searches: %s', 'performant-private-analytics' ), number_format_i18n( $n ) ) ) . '</p>';
 	}
 
 	/**
@@ -215,7 +237,7 @@ final class AnalyticsScreen {
 	 * One top list with its Show more control. Without JavaScript the control is a link to ?{section}_page=n.
 	 *
 	 * @param Query                        $query   The query.
-	 * @param string                       $section pages or referrers.
+	 * @param string                       $section pages, referrers or notfound.
 	 * @param array{from:string,to:string} $range   The range.
 	 * @param array<string,string>         $args    Range args to keep in links.
 	 */
@@ -225,7 +247,13 @@ final class AnalyticsScreen {
 		$rows  = array();
 		$more  = false;
 		for ( $n = 1; $n <= $pages; $n++ ) {
-			$data = 'pages' === $section ? $query->pages( $range['from'], $range['to'], $n, self::TOP ) : $query->referrers( $range['from'], $range['to'], $n, self::TOP );
+			if ( 'pages' === $section ) {
+				$data = $query->pages( $range['from'], $range['to'], $n, self::TOP );
+			} elseif ( 'notfound' === $section ) {
+				$data = $query->notfound( $range['from'], $range['to'], $n, self::TOP );
+			} else {
+				$data = $query->referrers( $range['from'], $range['to'], $n, self::TOP );
+			}
 			if ( is_wp_error( $data ) ) {
 				break;
 			}
@@ -235,11 +263,16 @@ final class AnalyticsScreen {
 				break;
 			}
 		}
-		$shown = is_wp_error( $data ) ? $data : array( 'rows' => $rows );
-		$title = 'pages' === $section ? __( 'Top pages', 'performant-private-analytics' ) : __( 'Top referrers', 'performant-private-analytics' );
-		$col   = 'pages' === $section ? __( 'Page', 'performant-private-analytics' ) : __( 'Referrer', 'performant-private-analytics' );
-		echo '<div class="perfanalytics-list" data-section="' . esc_attr( $section ) . '" data-range="' . esc_attr( $args['range'] ) . '" data-from="' . esc_attr( $range['from'] ) . '" data-to="' . esc_attr( $range['to'] ) . '" data-page="' . (int) ceil( count( $rows ) / self::TOP ) . '" data-per-page="' . (int) self::TOP . '" data-other="' . esc_attr( self::label( '(other)' ) ) . '" data-direct="' . esc_attr( self::label( '(direct)' ) ) . '">';
-		self::list_table( $title, $col, $shown, 'pages' === $section ? 'path' : 'domain' );
+		$shown  = is_wp_error( $data ) ? $data : array( 'rows' => $rows );
+		$titles = array(
+			'pages'     => __( 'Top pages', 'performant-private-analytics' ),
+			'referrers' => __( 'Top referrers', 'performant-private-analytics' ),
+			'notfound'  => __( 'Not found', 'performant-private-analytics' ),
+		);
+		$title  = $titles[ $section ];
+		$col    = 'referrers' === $section ? __( 'Referrer', 'performant-private-analytics' ) : __( 'Page', 'performant-private-analytics' );
+		echo '<div class="perfanalytics-list" data-section="' . esc_attr( $section ) . '" data-range="' . esc_attr( $args['range'] ) . '" data-from="' . esc_attr( $range['from'] ) . '" data-to="' . esc_attr( $range['to'] ) . '" data-page="' . (int) ceil( count( $rows ) / self::TOP ) . '" data-per-page="' . (int) self::TOP . '" data-other="' . esc_attr( self::label( '(other)', $section ) ) . '" data-direct="' . esc_attr( self::label( '(direct)' ) ) . '">';
+		self::list_table( $title, $col, $shown, 'referrers' === $section ? 'domain' : 'path', $section );
 		if ( $more ) {
 			$next                       = array_filter( $args, fn( string $v ): bool => '' !== $v );
 			$next[ $section . '_page' ] = (string) ( $pages + 1 );
@@ -252,9 +285,13 @@ final class AnalyticsScreen {
 	/**
 	 * The shown name for the two special values.
 	 *
-	 * @param string $name Stored name.
+	 * @param string $name    Stored name.
+	 * @param string $section The list the name is in.
 	 */
-	private static function label( string $name ): string {
+	private static function label( string $name, string $section = 'pages' ): string {
+		if ( '(other)' === $name && 'notfound' === $section ) {
+			return __( 'Other pages (over the 5,000-page limit)', 'performant-private-analytics' );
+		}
 		if ( '(other)' === $name ) {
 			return __( 'Other pages (over the 50,000-page limit)', 'performant-private-analytics' );
 		}
@@ -262,13 +299,13 @@ final class AnalyticsScreen {
 	}
 
 	/**
-	 * Whether nothing has ever been counted.
+	 * Whether nothing has ever been counted, page views or not-found views.
 	 *
 	 * @param Query $query The query.
 	 */
 	private static function is_empty( Query $query ): bool {
 		$all = $query->total( '1970-01-01', ( new DateTimeImmutable( 'today', wp_timezone() ) )->format( 'Y-m-d' ) );
-		return 0 === $all;
+		return 0 === $all && true !== $query->has_notfound_data();
 	}
 
 	/**
@@ -353,16 +390,19 @@ final class AnalyticsScreen {
 	 * @param string                       $column Name column heading.
 	 * @param array<string,mixed>|WP_Error $data   Query result.
 	 * @param string                       $key    Name field.
+	 * @param string                       $section The list.
 	 */
-	private static function list_table( string $title, string $column, $data, string $key ): void {
+	private static function list_table( string $title, string $column, $data, string $key, string $section = 'pages' ): void {
 		echo '<table class="widefat striped"><caption>' . esc_html( $title ) . '</caption><thead><tr><th scope="col">' . esc_html( $column ) . '</th><th scope="col">' . esc_html__( 'Views', 'performant-private-analytics' ) . '</th></tr></thead><tbody>';
 		if ( is_wp_error( $data ) ) {
 			echo '<tr><td colspan="2">' . esc_html__( "The numbers can't be read right now.", 'performant-private-analytics' ) . '</td></tr>';
+		} elseif ( array() === $data['rows'] && 'notfound' === $section ) {
+			echo '<tr><td colspan="2">' . esc_html__( 'No pages not found were counted in this range. To count them, turn on "Also count 404 and search-result pages" in Settings.', 'performant-private-analytics' ) . ' <a href="' . esc_url( self::url( array( 'tab' => 'settings' ) ) ) . '">' . esc_html__( 'Open Settings', 'performant-private-analytics' ) . '</a></td></tr>';
 		} elseif ( array() === $data['rows'] ) {
 			echo '<tr><td colspan="2">' . esc_html__( 'No views in this range.', 'performant-private-analytics' ) . '</td></tr>';
 		} else {
 			foreach ( $data['rows'] as $row ) {
-				$name = self::label( (string) $row[ $key ] );
+				$name = self::label( (string) $row[ $key ], $section );
 				echo '<tr><td>' . esc_html( $name ) . '</td><td>' . esc_html( number_format_i18n( (int) $row['views'] ) ) . '</td></tr>';
 			}
 		}
