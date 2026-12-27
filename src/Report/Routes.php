@@ -42,7 +42,7 @@ final class Routes {
 					'section'  => array(
 						'type'     => 'string',
 						'required' => true,
-						'enum'     => array( 'totals', 'days', 'pages', 'referrers' ),
+						'enum'     => array( 'totals', 'days', 'pages', 'referrers', 'notfound' ),
 					),
 					'range'    => array(
 						'type'    => 'string',
@@ -119,7 +119,7 @@ final class Routes {
 	 * The section's payload, without the range.
 	 *
 	 * @param Query                        $query    The query.
-	 * @param string                       $section  totals, days, pages or referrers.
+	 * @param string                       $section  totals, days, pages, referrers or notfound.
 	 * @param array{from:string,to:string} $range    The checked range.
 	 * @param int                          $page     Page number.
 	 * @param int                          $per_page Rows per page.
@@ -145,6 +145,10 @@ final class Routes {
 				return array( 'days' => $list );
 			case 'pages':
 				return $query->pages( $range['from'], $range['to'], $page, $per_page );
+			case 'notfound':
+				$list     = $query->notfound( $range['from'], $range['to'], $page, $per_page );
+				$searches = is_wp_error( $list ) ? $list : $query->searches( $range['from'], $range['to'] );
+				return is_wp_error( $list ) ? $list : ( is_wp_error( $searches ) ? $searches : $list + array( 'searches' => $searches ) );
 			default:
 				return $query->referrers( $range['from'], $range['to'], $page, $per_page );
 		}

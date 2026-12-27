@@ -79,6 +79,45 @@ class ReportRoutesTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'domain', 'views' ), array_keys( $refs->get_data()['rows'][0] ) );
 	}
 
+	public function test_notfound_section_has_rows_more_and_searches(): void {
+		AnalyticsFixture::seed_small();
+		$this->seed_notfound( 3, 35 );
+		$data = $this->get( array( 'section' => 'notfound' ), 2 )->get_data();
+		$this->assertSame( array( 'from', 'to', 'rows', 'more', 'searches' ), array_keys( $data ) );
+		$this->assertCount( 2, $data['rows'] );
+		$this->assertTrue( $data['more'] );
+		$this->assertSame( 35, $data['searches'] );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( 403, $this->get( array( 'section' => 'notfound' ) )->get_status() );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame(
+			400,
+			$this->get(
+				array(
+					'section' => 'notfound',
+					'range'   => 'custom',
+					'from'    => '2026-02-10',
+					'to'      => '2026-02-01',
+				)
+			)->get_status()
+		);
+	}
+
+	/**
+	 * Not-found rows for yesterday: $paths paths, and "(search)" with $searches views.
+	 *
+	 * @param int $paths    Distinct 404 paths.
+	 * @param int $searches Views of "(search)".
+	 */
+	private function seed_notfound( int $paths, int $searches ): void {
+		$day  = ( new \DateTimeImmutable( 'yesterday', wp_timezone() ) )->format( 'Y-m-d' );
+		$data = array( '(search)' => array( $day => $searches ) );
+		for ( $i = 0; $i < $paths; $i++ ) {
+			$data[ "/missing-{$i}" ] = array( $day => 10 + $i );
+		}
+		AnalyticsFixture::insert_notfound( $data, 1000 );
+	}
+
 	public function test_capability_and_filter(): void {
 		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
 		wp_set_current_user( $editor );
@@ -115,7 +154,7 @@ class ReportRoutesTest extends WP_UnitTestCase {
 
 	public function test_missing_tables_are_a_500(): void {
 		$this->drop_all();
-		foreach ( array( 'totals', 'days', 'pages', 'referrers' ) as $section ) {
+		foreach ( array( 'totals', 'days', 'pages', 'referrers', 'notfound' ) as $section ) {
 			$response = $this->get( array( 'section' => $section ) );
 			$this->assertSame( 500, $response->get_status(), $section );
 			$this->assertSame( 'perfanalytics_query_failed', $response->get_data()['code'], $section );
