@@ -2,7 +2,7 @@ import { request as playwrightRequest, type APIRequestContext } from '@playwrigh
 import { test, expect, type RequestUtils } from '@wordpress/e2e-test-utils-playwright';
 import { perfHarness, perfSamples } from '../utils/debug-log';
 
-// Org pain suite, frontend-zero (QUALITY §3 and §5, SPEC §10): five front-end URLs, each
+// Org pain suite, frontend-zero (QUALITY §3 and §5, SPEC §10): six front-end URLs, each
 // requested 50 times with the plugin inactive and 50 times active (in alternating rounds),
 // measured server-side by the test-only mu-plugin (tests/e2e/fixtures/perf-mu-plugin.php). The
 // median query counts may differ by none at all; that is the gate. The time added (fastest
@@ -16,6 +16,9 @@ const ROUNDS = 5;
 const MAX_ADDED_MS = 2; // SPEC §10's figure, reported against, not gated (row 109).
 const FASTEST = Math.floor( RUNS / 4 );
 const ADMIN_SCREENS = [ '/wp-admin/edit.php', '/wp-admin/users.php' ];
+const SETTINGS = '/performant-private-analytics/v1/settings';
+// Search results are measured with the F11 setting on (SPEC §8 F11, §10 v0.2): the +0 gate applies to them too.
+const SEARCH = '/?s=perfanalytics-zero';
 
 type Medians = Record< string, { queries: number; total_ms: number } >;
 type Samples = Record< string, { queries: number; total_ms: number }[] >;
@@ -103,18 +106,21 @@ test.describe( 'Org pain suite: nothing added to the front end', () => {
 		postId = post.id;
 		pageId = page.id;
 		const category = ( await requestUtils.rest( { path: '/wp/v2/categories/1' } ) ) as { link: string };
-		frontEnd = [ '/', pathOf( post.link ), pathOf( page.link ), pathOf( category.link ), '/?p=999999999' ];
+		frontEnd = [ '/', pathOf( post.link ), pathOf( page.link ), pathOf( category.link ), '/?p=999999999', SEARCH ];
+		// The retention and the other switches are the test site's defaults; only count_other changes.
+		await requestUtils.rest( { method: 'POST', path: SETTINGS, data: { retention_months: 24, count_logged_in: false, keep_data: false, count_other: true } } );
 		perfHarness( 'on' );
 	} );
 
 	test.afterAll( async ( { requestUtils } ) => {
 		perfHarness( 'off' );
 		await requestUtils.rest( { method: 'PUT', path: `/wp/v2/plugins/${ PLUGIN }`, data: { status: 'active' } } );
+		await requestUtils.rest( { method: 'POST', path: SETTINGS, data: { retention_months: 24, count_logged_in: false, keep_data: false, count_other: false } } );
 		await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/posts/${ postId }`, params: { force: true } } );
 		await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/pages/${ pageId }`, params: { force: true } } );
 	} );
 
-	test( 'front-end pages: +0 queries, 50 requests each', async ( { requestUtils, baseURL }, testInfo ) => {
+	test( 'front-end pages, 404 and search with the F11 setting on: +0 queries, 50 requests each', async ( { requestUtils, baseURL }, testInfo ) => {
 		// Anonymous visitor: no cookies.
 		const visitor = await playwrightRequest.newContext( { baseURL, storageState: { cookies: [], origins: [] } } );
 		const missing = await visitor.get( '/?p=999999999', { maxRedirects: 0 } );

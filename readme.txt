@@ -31,7 +31,7 @@ What it does not count:
 * countries, devices and browsers;
 * campaign (UTM) parameters, outbound links and downloads;
 * a real-time view;
-* 404 and search-result pages;
+* 404 and search-result pages, unless you switch that on;
 * people who are logged in to the site, unless you switch that on.
 
 == Installation ==
@@ -83,6 +83,7 @@ Performant Private Analytics connects to no outside service and sends nothing of
 
 = 0.1.0 =
 * In development. Copy diagnostics on the Tools tab and in Site Health.
+* Settings: "Also count 404 and search-result pages", off by default. Search terms are never stored.
 * Readme: what is counted and stored, what is not, and the status messages explained.
 * Privacy: suggested text for the site's privacy policy, shown in Settings → Privacy → Policy Guide. It says what is counted, that no cookies are set, no IP address is stored and nothing is sent off the site.
 * CSV export: a read that fails part way now ends the file with a `# Export incomplete` line. Large-fixture test runs on PHP 8.0 and 8.1.
