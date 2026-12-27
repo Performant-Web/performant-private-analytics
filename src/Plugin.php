@@ -40,6 +40,9 @@ final class Plugin {
 		Admin\Diagnostics::register();
 		Admin\PrivacyText::register();
 		Export\Csv::register();
+		if ( is_multisite() ) {
+			Network\Routes::register();
+		}
 
 		add_action( 'before_woocommerce_init', array( self::class, 'declare_woocommerce_compatibility' ) );
 
