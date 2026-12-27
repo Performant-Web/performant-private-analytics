@@ -197,4 +197,23 @@ class AnalyticsFixture {
 		}
 		return $list;
 	}
+
+	/**
+	 * Insert not-found rows: path => array( day => views ). Paths take ids from $first_id.
+	 *
+	 * @param array<string,array<string,int>> $data     Rows.
+	 * @param int                             $first_id First path id.
+	 */
+	public static function insert_notfound( array $data, int $first_id = 1 ): void {
+		global $wpdb;
+		$names = Tables::names();
+		$id    = $first_id;
+		foreach ( $data as $path => $days ) {
+			$wpdb->query( $wpdb->prepare( "INSERT INTO {$names['paths']} (id,path) VALUES (%d,%s)", $id, $path ) ); // phpcs:ignore WordPress.DB
+			foreach ( $days as $day => $views ) {
+				$wpdb->query( $wpdb->prepare( "INSERT INTO {$names['notfound_days']} (day,path_id,views) VALUES (%s,%d,%d)", $day, $id, $views ) ); // phpcs:ignore WordPress.DB
+			}
+			++$id;
+		}
+	}
 }

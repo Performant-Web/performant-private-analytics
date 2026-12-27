@@ -8,6 +8,7 @@
 namespace Performant\PrivateAnalytics\Report;
 
 use DateTimeImmutable;
+use Performant\PrivateAnalytics\Collect\Kind;
 use Performant\PrivateAnalytics\Store\Tables;
 use WP_Error;
 
@@ -127,6 +128,60 @@ final class Query {
 		$sql = "SELECT p.path AS name, SUM(d.views) AS views FROM {$names['page_days']} d INNER JOIN {$names['paths']} p ON p.id = d.path_id"
 			. ' WHERE d.day BETWEEN %s AND %s GROUP BY d.path_id, p.path ORDER BY views DESC, p.path ASC LIMIT %d OFFSET %d';
 		return $this->listing( $sql, 'path', $from, $to, $page, $per_page );
+	}
+
+	/**
+	 * Not-found views per path, most viewed first, then path in byte order. "(search)" is left out.
+	 *
+	 * @param string $from     First day.
+	 * @param string $to       Last day.
+	 * @param int    $page     Page number from 1.
+	 * @param int    $per_page Rows per page, 1 to 100.
+	 * @return array{rows: list<array<string,string|int>>, more: bool}|WP_Error Rows are { path, views }.
+	 */
+	public function notfound( string $from, string $to, int $page = 1, int $per_page = 20 ) {
+		$names = Tables::names();
+		$sql   = "SELECT p.path AS name, SUM(d.views) AS views FROM {$names['notfound_days']} d INNER JOIN {$names['paths']} p ON p.id = d.path_id"
+			. " WHERE d.day BETWEEN %s AND %s AND p.path <> '" . Kind::SEARCH_LABEL . "' GROUP BY d.path_id, p.path ORDER BY views DESC, p.path ASC LIMIT %d OFFSET %d";
+		return $this->listing( $sql, 'path', $from, $to, $page, $per_page );
+	}
+
+	/**
+	 * Search-result views in the range: the "(search)" row of the not-found table.
+	 *
+	 * @param string $from First day.
+	 * @param string $to   Last day.
+	 * @return int|WP_Error
+	 */
+	public function searches( string $from, string $to ) {
+		global $wpdb;
+		$names = Tables::names();
+		$sql   = "SELECT COALESCE(SUM(d.views), 0) AS views FROM {$names['notfound_days']} d INNER JOIN {$names['paths']} p ON p.id = d.path_id"
+			. ' WHERE p.path = %s AND d.day BETWEEN %s AND %s';
+		$rows  = $this->run( $wpdb->prepare( $sql, Kind::SEARCH_LABEL, $from, $to ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		return is_array( $rows ) ? (int) ( $rows[0]['views'] ?? 0 ) : $rows;
+	}
+
+	/**
+	 * Whether the not-found table holds any row.
+	 *
+	 * @return bool|WP_Error
+	 */
+	public function has_notfound_data() {
+		$rows = $this->run( 'SELECT 1 AS found FROM ' . Tables::names()['notfound_days'] . ' LIMIT 1' );
+		return is_array( $rows ) ? array() !== $rows : $rows;
+	}
+
+	/**
+	 * Whether the screen and the export show the not-found section: the setting is on, or rows exist.
+	 *
+	 * @return bool|WP_Error
+	 */
+	public function shows_notfound() {
+		if ( '1' === (string) get_option( 'perfanalytics_count_other', '0' ) ) {
+			return true;
+		}
+		return $this->has_notfound_data();
 	}
 
 	/**

@@ -239,4 +239,78 @@ class ReportQueryTest extends WP_UnitTestCase {
 			}
 		}
 	}
+
+	public function test_notfound_list_search_total_and_visibility(): void {
+		$today = self::today();
+		$in    = $today->modify( '-5 days' )->format( 'Y-m-d' );
+		$out   = $today->modify( '-40 days' )->format( 'Y-m-d' );
+		$data  = array(
+			'(search)' => array(
+				$in  => 4,
+				$out => 9,
+			),
+			'/old'     => array(
+				$out => 99,
+			),
+		);
+		for ( $i = 0; $i < 25; $i++ ) {
+			$data[ sprintf( '/m%02d', $i ) ] = array( $in => 10 );
+		}
+		$range = Query::range( '30d' );
+
+		$this->assertFalse( $this->query->has_notfound_data() );
+		$this->assertSame( 0, $this->query->searches( $range['from'], $range['to'] ) );
+		$this->assertFalse( $this->query->shows_notfound() );
+		update_option( 'perfanalytics_count_other', '1' );
+		$this->assertTrue( $this->query->shows_notfound() );
+		update_option( 'perfanalytics_count_other', '0' );
+
+		AnalyticsFixture::insert_notfound( $data );
+		$this->assertTrue( $this->query->has_notfound_data() );
+		$this->assertTrue( $this->query->shows_notfound() );
+		$this->assertSame( 4, $this->query->searches( $range['from'], $range['to'] ) );
+
+		$page = $this->query->notfound( $range['from'], $range['to'] );
+		$this->assertCount( 20, $page['rows'] );
+		$this->assertTrue( $page['more'] );
+		$this->assertSame( '/m00', $page['rows'][0]['path'] );
+		$this->assertSame( 10, $page['rows'][0]['views'] );
+		$names = array_column( $page['rows'], 'path' );
+		$this->assertNotContains( '(search)', $names );
+		$this->assertNotContains( '/old', $names );
+		$second = $this->query->notfound( $range['from'], $range['to'], 2 );
+		$this->assertCount( 5, $second['rows'] );
+		$this->assertFalse( $second['more'] );
+	}
+
+	public function test_notfound_reads_use_an_index(): void {
+		global $wpdb;
+		AnalyticsFixture::seed_large( AnalyticsFixture::default_scale() );
+		$names = Tables::names();
+		$day   = self::today()->modify( '-3 days' )->format( 'Y-m-d' );
+		AnalyticsFixture::insert_notfound( array( '(search)' => array( $day => 1 ) ), 900000 );
+		$rows = array();
+		for ( $i = 1; $i <= 100000; $i++ ) {
+			$rows[] = sprintf( "('%s',%d,1)", gmdate( 'Y-m-d', strtotime( $day ) - ( $i % 700 ) * 86400 ), $i );
+		}
+		foreach ( array_chunk( $rows, 5000 ) as $chunk ) {
+			$wpdb->query( "INSERT INTO {$names['notfound_days']} (day,path_id,views) VALUES " . implode( ',', $chunk ) ); // phpcs:ignore WordPress.DB
+		}
+		$range   = Query::range( '30d' );
+		$queries = array();
+		$capture = static function ( $sql ) use ( &$queries ) {
+			$queries[] = $sql;
+			return $sql;
+		};
+		add_filter( 'query', $capture );
+		$this->query->notfound( $range['from'], $range['to'] );
+		$this->query->searches( $range['from'], $range['to'] );
+		remove_filter( 'query', $capture );
+		$this->assertCount( 2, $queries );
+		foreach ( $queries as $sql ) {
+			foreach ( $wpdb->get_results( 'EXPLAIN ' . $sql, ARRAY_A ) as $row ) { // phpcs:ignore WordPress.DB
+				$this->assertNotSame( 'ALL', $row['type'], "EXPLAIN {$sql}" );
+			}
+		}
+	}
 }
