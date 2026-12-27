@@ -7,6 +7,7 @@
 
 namespace Performant\PrivateAnalytics\Buffer;
 
+use Performant\PrivateAnalytics\Collect\Kind;
 use Performant\PrivateAnalytics\Lifecycle;
 
 /**
@@ -80,8 +81,9 @@ final class File {
 	 * @param int    $time   UTC unix time.
 	 * @param string $path   Validated path.
 	 * @param string $domain Validated referrer domain, or ''.
+	 * @param string $kind   Kind::PAGE, Kind::NOT_FOUND or Kind::SEARCH. A search line never carries a path.
 	 */
-	public function append( int $time, string $path, string $domain ): bool {
+	public function append( int $time, string $path, string $domain, string $kind = Kind::PAGE ): bool {
 		if ( ! is_dir( $this->dir() ) && ! $this->ensure_dir() ) {
 			return false;
 		}
@@ -98,7 +100,7 @@ final class File {
 			$this->write_number( 'dropped.php', $this->read_number( 'dropped.php' ) + 1 );
 		} else {
 			$file = $this->dir() . 'buffer.php';
-			$line = $time . "\t" . $path . "\t" . $domain . "\n";
+			$line = $this->format( $time, $path, $domain, $kind );
 			$data = file_exists( $file ) ? $line : self::GUARD . $line;
 			$ok   = false !== $this->put( $file, $data, FILE_APPEND );
 			if ( $ok ) {
@@ -107,6 +109,24 @@ final class File {
 		}
 		$this->unlock( $lock );
 		return $ok;
+	}
+
+	/**
+	 * One buffer line. A page line keeps v0.1's three fields; the other kinds add a fourth.
+	 *
+	 * @param int    $time   UTC unix time.
+	 * @param string $path   Path.
+	 * @param string $domain Referrer domain.
+	 * @param string $kind   Kind.
+	 */
+	private function format( int $time, string $path, string $domain, string $kind ): string {
+		if ( Kind::SEARCH === $kind ) {
+			return $time . "\t\t\t" . $kind . "\n";
+		}
+		if ( Kind::NOT_FOUND === $kind ) {
+			return $time . "\t" . $path . "\t\t" . $kind . "\n";
+		}
+		return $time . "\t" . $path . "\t" . $domain . "\n";
 	}
 
 	/**
@@ -176,17 +196,39 @@ final class File {
 	 *
 	 * @param string $batch Batch file name.
 	 * @param int    $max   Most lines to take.
-	 * @return array<int,array{0:int,1:string,2:string}>
+	 * @return array<int,array{0:int,1:string,2:string,3:string}> Time, path, domain, kind.
 	 */
 	public function read( string $batch, int $max ): array {
 		$out = array();
 		foreach ( array_slice( $this->lines( $batch ), 0, max( 0, $max ) ) as $line ) {
 			$parts = explode( "\t", rtrim( $line, "\r\n" ) );
-			if ( 3 === count( $parts ) && ctype_digit( $parts[0] ) ) {
-				$out[] = array( (int) $parts[0], $parts[1], $parts[2] );
+			$kind  = $this->kind_of( $parts );
+			if ( null !== $kind ) {
+				$out[] = array( (int) $parts[0], $parts[1], $parts[2], $kind );
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * The kind of a parsed line, or null when it is malformed.
+	 *
+	 * @param string[] $parts The tab-separated fields.
+	 */
+	private function kind_of( array $parts ): ?string {
+		if ( ! ctype_digit( $parts[0] ) ) {
+			return null;
+		}
+		if ( 3 === count( $parts ) ) {
+			return Kind::PAGE;
+		}
+		if ( 4 !== count( $parts ) || '' !== $parts[2] ) {
+			return null;
+		}
+		if ( Kind::NOT_FOUND === $parts[3] && str_starts_with( $parts[1], '/' ) ) {
+			return Kind::NOT_FOUND;
+		}
+		return Kind::SEARCH === $parts[3] && '' === $parts[1] ? Kind::SEARCH : null;
 	}
 
 	/**

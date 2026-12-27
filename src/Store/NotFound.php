@@ -76,6 +76,47 @@ final class NotFound {
 	}
 
 	/**
+	 * The not-found table rows for summed lines: paths first through the not-found cap, then the search row.
+	 *
+	 * @param array<int|string,array<string,int>> $by_day Day => path => views.
+	 * @param array<int|string,int>               $search Day => search views.
+	 * @return array<int,array{0:string,1:int,2:int}>|null Rows (day, path id, views), or null on a database error.
+	 */
+	public function rows( array $by_day, array $search ): ?array {
+		$sum = array();
+		foreach ( $by_day as $by_path ) {
+			foreach ( $by_path as $path => $views ) {
+				$sum[ (string) $path ] = ( $sum[ (string) $path ] ?? 0 ) + $views;
+			}
+		}
+		$ids = $this->ids( $sum );
+		if ( null === $ids ) {
+			return null;
+		}
+		$rows = array();
+		foreach ( $by_day as $day => $by_path ) {
+			foreach ( $by_path as $path => $views ) {
+				$id = $ids[ $path ] ?? null;
+				if ( null === $id ) {
+					return null;
+				}
+				$key          = $day . ' ' . $id; // Two paths can share "(other)".
+				$rows[ $key ] = array( (string) $day, $id, $views + ( $rows[ $key ][2] ?? 0 ) );
+			}
+		}
+		if ( array() !== $search ) {
+			$id = $this->search_id();
+			if ( null === $id ) {
+				return null;
+			}
+			foreach ( $search as $day => $views ) {
+				$rows[] = array( (string) $day, $id, $views );
+			}
+		}
+		return array_values( $rows );
+	}
+
+	/**
 	 * Id of "(search)", the path every search view is counted under.
 	 *
 	 * @return int|null Null on a database error (recorded as flush_failed).

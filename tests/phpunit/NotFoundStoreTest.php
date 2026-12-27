@@ -142,4 +142,34 @@ class NotFoundStoreTest extends WP_UnitTestCase {
 		$this->assertSame( array(), ( new NotFound() )->ids( array() ) );
 		$this->assertSame( $before, $wpdb->num_queries );
 	}
+
+	public function test_no_secret_reaches_a_table_or_the_buffer() {
+		global $wpdb;
+		update_option( 'perfanalytics_count_other', '1' );
+		$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36';
+		$buffer                     = new \Performant\PrivateAnalytics\Buffer\File();
+		$buffer->ensure_dir();
+		$buffer->clear();
+		$buffer->ensure_dir();
+		do_action( 'rest_api_init' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook.
+		foreach ( array( '{"p":"/a@b.test/?email=a@b.test&q=secret","k":"nf"}', '{"k":"s","p":"/?s=secret+term"}' ) as $body ) {
+			$request = new \WP_REST_Request( 'POST', '/performant-private-analytics/v1/hit' );
+			$request->set_header( 'Content-Type', 'application/json' );
+			$request->set_body( $body );
+			$this->assertSame( 204, rest_do_request( $request )->get_status() );
+		}
+		$dump = '';
+		foreach ( (array) glob( $buffer->dir() . 'buffer.php' ) as $file ) {
+			$dump .= preg_replace( '/^<\?php exit; \?>\n/', '', (string) file_get_contents( $file ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		}
+		( new \Performant\PrivateAnalytics\Aggregate\Flusher() )->run();
+		foreach ( Tables::names() as $name ) {
+			$dump .= wp_json_encode( $wpdb->get_results( "SELECT * FROM {$name}", ARRAY_A ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		}
+		$this->assertStringContainsString( '/a@b.test/', $dump );
+		foreach ( array( 'secret', 'email=', '?' ) as $needle ) {
+			$this->assertStringNotContainsString( $needle, $dump );
+		}
+		unset( $_SERVER['HTTP_USER_AGENT'] );
+	}
 }
