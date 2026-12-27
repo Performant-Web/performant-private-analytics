@@ -30,6 +30,19 @@ class BeaconBytesTest extends WP_UnitTestCase {
 		$this->assertLessThanOrEqual( 1024, strlen( $el ) );
 	}
 
+	public function test_element_is_within_budget_for_every_kind(): void {
+		update_option( 'perfanalytics_count_other', '1' );
+		foreach ( array( '/?p=999999', '/?s=secret+term' ) as $url ) {
+			$this->go_to( $url );
+			$this->setExpectedDeprecated( 'the_block_template_skip_link' );
+			ob_start();
+			do_action( 'wp_footer' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+			$html = (string) ob_get_clean();
+			$this->assertSame( 1, preg_match( '#<script[^>]*id="perfanalytics-beacon".*?</script>#s', $html, $m ), $url );
+			$this->assertLessThanOrEqual( 1024, strlen( $m[0] ), $url );
+		}
+	}
+
 	public function test_url_is_on_the_home_host(): void {
 		$this->assertSame( 1, preg_match( '#"(http[^"]+)"#', str_replace( '\/', '/', $this->element() ), $m ) );
 		$this->assertSame( wp_parse_url( home_url(), PHP_URL_HOST ), wp_parse_url( $m[1], PHP_URL_HOST ) );

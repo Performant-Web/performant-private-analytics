@@ -24,8 +24,18 @@ final class Printer {
 	 */
 	public static function print_beacon(): void {
 		if ( self::should_print() ) {
-			wp_print_inline_script_tag( Script::code(), Script::attributes() );
+			wp_print_inline_script_tag( Script::code( self::kind() ), Script::attributes() );
 		}
+	}
+
+	/**
+	 * The kind of page being viewed: 's' for search results, 'nf' for a 404, else 'page'.
+	 */
+	public static function kind(): string {
+		if ( is_search() ) {
+			return 's';
+		}
+		return is_404() ? 'nf' : 'page';
 	}
 
 	/**
@@ -40,8 +50,7 @@ final class Printer {
 			|| wp_doing_ajax()
 			|| is_preview()
 			|| is_customize_preview()
-			|| is_404()
-			|| is_search()
+			|| ( ( is_404() || is_search() ) && '1' !== get_option( 'perfanalytics_count_other', '0' ) )
 			|| is_robots()
 			|| is_embed()
 			|| ( is_user_logged_in() && '1' !== get_option( 'perfanalytics_count_logged_in', '0' ) )
