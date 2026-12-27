@@ -91,6 +91,51 @@ class NetworkRollTest extends WP_UnitTestCase {
 		$this->assertSame( 200, rest_get_server()->dispatch( new WP_REST_Request( 'GET', self::ROUTE ) )->get_status() );
 	}
 
+	public function test_budget_on_a_101_site_fixture() {
+		global $wpdb;
+		$this->require_multisite();
+		$ids = self::factory()->blog->create_many( 101 );
+		$this->assertCount( 101, $ids );
+		$today = gmdate( 'Y-m-d' );
+		foreach ( array_slice( $ids, 0, 3 ) as $id ) {
+			switch_to_blog( $id );
+			update_option( 'active_plugins', array( plugin_basename( PERFANALYTICS_FILE ) ) );
+			Tables::install();
+			restore_current_blog();
+		}
+		$one = Roll::totals( $today, $today, 1 );
+		$two = Roll::totals( $today, $today, 2 );
+		$this->assertCount( 100, $one['sites'] );
+		$this->assertGreaterThanOrEqual( 1, count( $two['sites'] ) );
+		$this->assertSame( $one['pages'], $two['pages'] );
+
+		$active = array();
+		foreach ( $one['sites'] as $row ) {
+			if ( 'ok' === $row['status'] ) {
+				$active[] = $row['id'];
+			}
+		}
+		$this->assertNotEmpty( $active );
+		$queries = array();
+		$capture = static function ( $query ) use ( &$queries ) {
+			$queries[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $capture );
+		Roll::totals( $today, $today, 1 );
+		remove_filter( 'query', $capture );
+
+		$ours = array_values( array_filter( $queries, static fn( $q ) => false !== strpos( $q, 'perfanalytics_page_days' ) ) );
+		$this->assertCount( count( $active ), $ours, 'One totals query per counted site.' );
+		foreach ( $ours as $q ) {
+			$this->assertStringContainsString( 'SUM(', $q );
+			$plan = $wpdb->get_results( 'EXPLAIN ' . $q, ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			foreach ( (array) $plan as $step ) {
+				$this->assertNotSame( 'ALL', $step['type'] ?? '' );
+			}
+		}
+	}
+
 	private function require_multisite(): void {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Multisite only.' );

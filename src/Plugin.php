@@ -42,6 +42,7 @@ final class Plugin {
 		Export\Csv::register();
 		if ( is_multisite() ) {
 			Network\Routes::register();
+			Network\Screen::register();
 		}
 
 		add_action( 'before_woocommerce_init', array( self::class, 'declare_woocommerce_compatibility' ) );
