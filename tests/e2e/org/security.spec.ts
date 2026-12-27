@@ -2,6 +2,7 @@ import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { securityProbe, wpCli } from '../utils/debug-log';
 import { setPluginStatus } from '../utils/main-flow';
 import { submitLoginForm } from '../utils/login';
+import { flushHits } from '../utils/visit';
 
 // Org pain suite, security (QUALITY §3, SPEC §13): every entry point of ours refuses anonymous users,
 // subscribers and requests without a valid nonce, and nothing changes. An empty plugin has none. The
@@ -34,10 +35,10 @@ function bufferLines(): number {
 	return lines;
 }
 
-// Rows in our three tables, read through WP-CLI, so a refused clear can be shown to change nothing.
+// Rows in each of our tables (four since v0.2, #111), read through WP-CLI, so a refused clear can be shown to change nothing.
 function rowCounts(): string {
 	const out = wpCli( `eval 'global $wpdb; foreach ( Performant\\PrivateAnalytics\\Store\\Tables::names() as $t ) { echo $wpdb->get_var( "SELECT COUNT(*) FROM $t" ), ","; }'` ).trim();
-	if ( ! /^(\d+,){3}$/.test( out ) ) {
+	if ( ! /^(\d+,){4}$/.test( out ) ) {
 		throw new Error( `the row counts are not numbers: "${ out }"` );
 	}
 	return out;
@@ -169,8 +170,9 @@ test.describe( 'Org pain suite: our entry points', () => {
 	test( 'the clear route refuses anonymous users, subscribers and a missing nonce, and deletes nothing', async ( { page, browser, requestUtils } ) => {
 		wpCli( `eval 'require_once WP_PLUGIN_DIR . "/performant-private-analytics/tests/fixtures/AnalyticsFixture.php"; Performant\\PrivateAnalytics\\Tests\\Fixtures\\AnalyticsFixture::seed_small();'` );
 		const url = '/?rest_route=/performant-private-analytics/v1/clear';
+		flushHits(); // Hits buffered by earlier specs would otherwise flush between the two counts.
 		const before = rowCounts();
-		expect( before, 'the fixture is seeded' ).not.toBe( '0,0,0,' );
+		expect( before, 'the fixture is seeded' ).not.toBe( '0,0,0,0,' );
 		const anonymous = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		try {
 			expect( ( await anonymous.request.post( url ) ).status(), 'anonymous is a 401' ).toBe( 401 );
@@ -191,6 +193,7 @@ test.describe( 'Org pain suite: our entry points', () => {
 		wpCli( `eval 'require_once WP_PLUGIN_DIR . "/performant-private-analytics/tests/fixtures/AnalyticsFixture.php"; Performant\\PrivateAnalytics\\Tests\\Fixtures\\AnalyticsFixture::seed_small();'` );
 		const url = '/wp-admin/admin-post.php';
 		const action = 'perfanalytics_clear_confirm';
+		flushHits(); // Hits buffered by earlier specs would otherwise flush between the two counts.
 		const before = rowCounts();
 		const anonymous = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		try {
