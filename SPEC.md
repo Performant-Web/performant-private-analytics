@@ -237,7 +237,7 @@ v0.2 changes to existing components, nothing else: `Beacon\Printer` also prints 
 
 | Table | Columns | Keys | Retention and cap |
 | --- | --- | --- | --- |
-| `{prefix}perfanalytics_paths` | `id` int unsigned auto, `path` varchar(255) | primary `id`; unique `path` | 50,000 rows; new paths beyond count as `(other)`; paths no longer in any count row are deleted by the cleaner |
+| `{prefix}perfanalytics_paths` | `id` int unsigned auto, `path` varchar(255) | primary `id`; unique `path` | 50,000 rows; new paths beyond count as `(other)`; **v0.2:** `(search)` is reserved beside `(other)` and is not counted by the cap; paths no longer in any count row are deleted by the cleaner |
 | `{prefix}perfanalytics_page_days` | `day` date, `path_id` int unsigned, `views` int unsigned | primary (`day`, `path_id`); index (`path_id`) | retention setting; cap 1,000,000 rows, oldest days deleted first |
 | `{prefix}perfanalytics_referrer_days` | `day` date, `domain` varchar(191), `views` int unsigned | primary (`day`, `domain`) | retention setting; cap 500,000 rows, oldest days deleted first |
 | **v0.2:** `{prefix}perfanalytics_notfound_days` | `day` date, `path_id` int unsigned, `views` int unsigned (paths come from the same `paths` table; a separate cap of 5,000 not-found paths applies, counted by use) | primary (`day`, `path_id`); index (`path_id`) | retention setting; cap 100,000 rows, oldest days deleted first |

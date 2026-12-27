@@ -113,6 +113,17 @@ class StatusTest extends WP_UnitTestCase {
 		$this->assertNotSame( 'tables_missing', Status::current()['code'] );
 	}
 
+	public function test_red_when_the_notfound_table_is_missing_and_repair_fixes_it() {
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE IF EXISTS ' . Tables::names()['notfound_days'] ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$this->assertSame( 'tables_missing', Status::current()['code'] );
+		$this->assertSame( 'red', Status::current()['level'] );
+
+		$this->assertTrue( Status::repair() );
+		$this->assertSame( array(), Tables::verify() );
+		$this->assertSame( 'green', Status::current()['level'] );
+	}
+
 	public function test_repair_action_needs_an_administrator_and_a_nonce() {
 		add_filter( 'wp_die_handler', fn() => fn() => throw new \RuntimeException( 'died' ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 		$this->drop_page_days();

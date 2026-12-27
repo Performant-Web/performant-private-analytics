@@ -7,6 +7,7 @@
 
 namespace Performant\PrivateAnalytics\Tests;
 
+use Performant\PrivateAnalytics\Collect\Kind;
 use Performant\PrivateAnalytics\Store\Paths;
 use Performant\PrivateAnalytics\Store\Tables;
 use WP_UnitTestCase;
@@ -152,6 +153,19 @@ class PathsTest extends WP_UnitTestCase {
 		for ( $i = 2; $i < 10; $i++ ) {
 			$this->assertSame( $other, $paths->ids( array( "/p{$i}" ) )[ "/p{$i}" ] );
 		}
+	}
+
+	/**
+	 * `(search)` is reserved beside `(other)` (SPEC §9): at the cap it still gets its own row.
+	 */
+	public function test_search_is_never_refused_by_the_cap() {
+		$paths = new Paths( 3 );
+		$paths->ids( array( '/1', '/2', Paths::OTHER ) );
+		$other  = $paths->ids( array( Paths::OTHER ) )[ Paths::OTHER ];
+		$search = $paths->ids( array( Kind::SEARCH_LABEL ) )[ Kind::SEARCH_LABEL ];
+		$this->assertNotSame( $other, $search );
+		$this->assertContains( Kind::SEARCH_LABEL, $this->stored_paths() );
+		$this->assertSame( $other, $paths->ids( array( '/x' ) )['/x'] );
 	}
 
 	public function test_failed_insert_gives_an_empty_map_not_the_known_part() {

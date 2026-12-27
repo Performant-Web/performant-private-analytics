@@ -165,7 +165,8 @@ class FlusherTest extends WP_UnitTestCase {
 		$this->assertSame( 4, $rows );
 		// The options table changes too: the state option records last_flush (SPEC §9).
 		$changed = array_keys( array_diff_assoc( $after, $before ) );
-		$names   = array_values( Tables::names() );
+		// No not-found or search line in this buffer, so the not-found table is untouched.
+		$names   = array_values( array_diff_key( Tables::names(), array( 'notfound_days' => true ) ) );
 		$names[] = $GLOBALS['wpdb']->options;
 		sort( $changed );
 		sort( $names );

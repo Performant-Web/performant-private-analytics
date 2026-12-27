@@ -1,6 +1,6 @@
 <?php
 /**
- * The three tables: schema, create and verify.
+ * The tables: schema, create and verify.
  *
  * @package Performant\PrivateAnalytics
  */
@@ -19,7 +19,7 @@ final class Tables {
 	 *
 	 * @var string[]
 	 */
-	private const SHORT_NAMES = array( 'paths', 'page_days', 'referrer_days' );
+	private const SHORT_NAMES = array( 'paths', 'page_days', 'referrer_days', 'notfound_days' );
 
 	/**
 	 * Full table names for the current site, keyed by short name.
@@ -38,7 +38,7 @@ final class Tables {
 	/**
 	 * Create or update the tables, then check they exist. Never throws or prints.
 	 *
-	 * @return bool Whether all three exist.
+	 * @return bool Whether all exist.
 	 */
 	public static function install(): bool {
 		global $wpdb;
@@ -89,6 +89,16 @@ final class Tables {
 	 */
 	public static function upsert_referrer_days( array $rows ): int {
 		return self::upsert( 'referrer_days', 'domain', '(%s, %s, %d)', $rows );
+	}
+
+	/**
+	 * Add views to the not-found (day, path id) rows, in chunks of at most 500 rows (SPEC §8 F11).
+	 *
+	 * @param array<int,array{0:string,1:int,2:int}> $rows Each [ 'Y-m-d', path id, views ].
+	 * @return int Rows written, or -1 on a database error.
+	 */
+	public static function upsert_notfound_days( array $rows ): int {
+		return self::upsert( 'notfound_days', 'path_id', '(%s, %d, %d)', $rows );
 	}
 
 	/**
@@ -171,18 +181,25 @@ CREATE TABLE {$names['referrer_days']} (
   domain VARCHAR(191) NOT NULL,
   views INT UNSIGNED NOT NULL DEFAULT 0,
   PRIMARY KEY  (day,domain)
+) {$charset};
+CREATE TABLE {$names['notfound_days']} (
+  day DATE NOT NULL,
+  path_id INT UNSIGNED NOT NULL,
+  views INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY  (day,path_id),
+  KEY path_id (path_id)
 ) {$charset};";
 	}
 
 	/**
-	 * Keep the last error in the state option.
+	 * Keep the last error in the state option. '' clears only "tables_missing": other errors clear on the next good flush.
 	 *
-	 * @param string $code Error code, '' to clear.
+	 * @param string $code Error code (`tables_missing`, `flush_failed`), '' to clear.
 	 */
-	private static function record_error( string $code ): void {
+	public static function record_error( string $code ): void {
 		$state = get_option( 'perfanalytics_state', Lifecycle::STATE_DEFAULTS );
 		$state = array_merge( Lifecycle::STATE_DEFAULTS, is_array( $state ) ? $state : array() );
-		if ( 'tables_missing' === $code || 'tables_missing' === $state['last_error'] ) {
+		if ( '' !== $code || 'tables_missing' === $state['last_error'] ) {
 			$state['last_error'] = $code;
 			update_option( 'perfanalytics_state', $state, false );
 		}
