@@ -16,7 +16,7 @@ use WP_UnitTestCase;
  */
 class LifecycleTest extends WP_UnitTestCase {
 
-	private const OPTIONS = array( 'perfanalytics_count_logged_in', 'perfanalytics_retention_months', 'perfanalytics_state', 'perfanalytics_db_version' );
+	private const OPTIONS = array( 'perfanalytics_count_logged_in', 'perfanalytics_count_other', 'perfanalytics_retention_months', 'perfanalytics_state', 'perfanalytics_db_version' );
 
 	public function set_up() {
 		parent::set_up();
@@ -76,6 +76,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		// The version is read on every wp-admin screen, so it autoloads too (SPEC §9, §10).
 		$this->assertArrayHasKey( 'perfanalytics_count_logged_in', $autoloaded );
 		$this->assertArrayHasKey( 'perfanalytics_db_version', $autoloaded );
+		$this->assertSame( '0', $autoloaded['perfanalytics_count_other'] );
 		foreach ( array( 'perfanalytics_retention_months', 'perfanalytics_state' ) as $option ) {
 			$this->assertArrayNotHasKey( $option, $autoloaded, $option );
 		}
@@ -109,6 +110,108 @@ class LifecycleTest extends WP_UnitTestCase {
 		Lifecycle::maybe_upgrade();
 		$this->assertSame( array(), Tables::verify() );
 		$this->assertSame( Lifecycle::DB_VERSION, get_option( 'perfanalytics_db_version' ) );
+	}
+
+	public function test_upgrade_from_version_1_adds_the_notfound_table_and_keeps_every_row() {
+		global $wpdb;
+		$this->make_version_1_site();
+		$before = $this->rows();
+
+		Lifecycle::maybe_upgrade();
+
+		$this->assertSame( '2', Lifecycle::DB_VERSION );
+		$this->assertSame( '2', get_option( 'perfanalytics_db_version' ) );
+		$this->assertSame( array(), Tables::verify() );
+		$this->assertSame( $before, $this->rows() );
+		$this->assertSame( '0', $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::names()['notfound_days'] ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$keys = array();
+		foreach ( $wpdb->get_results( 'SHOW INDEX FROM ' . Tables::names()['notfound_days'], ARRAY_A ) as $row ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$keys[ $row['Key_name'] ][ (int) $row['Seq_in_index'] - 1 ] = $row['Column_name'];
+		}
+		$this->assertSame(
+			array(
+				'PRIMARY' => array( 'day', 'path_id' ),
+				'path_id' => array( 'path_id' ),
+			),
+			$keys
+		);
+		wp_cache_delete( 'alloptions', 'options' );
+		$this->assertSame( '0', wp_load_alloptions()['perfanalytics_count_other'] ?? null );
+
+		// Again, and again from a stored version of 1: nothing changes.
+		$create = $this->create_sql();
+		Lifecycle::maybe_upgrade();
+		update_option( 'perfanalytics_db_version', '1', true );
+		Lifecycle::maybe_upgrade();
+		$this->assertSame( $before, $this->rows() );
+		$this->assertSame( $create, $this->create_sql() );
+		$this->assertSame( '2', get_option( 'perfanalytics_db_version' ) );
+	}
+
+	public function test_upgrade_keeps_a_count_other_already_on() {
+		$this->make_version_1_site();
+		add_option( 'perfanalytics_count_other', '1', '', true );
+		Lifecycle::maybe_upgrade();
+		$this->assertSame( '1', get_option( 'perfanalytics_count_other' ) );
+	}
+
+	/**
+	 * A site as version 0.1 left it: three tables with a row each, no not-found table, no count_other.
+	 */
+	private function make_version_1_site(): void {
+		global $wpdb;
+		Lifecycle::activate();
+		$names = Tables::names();
+		$wpdb->query( "DROP TABLE {$names['notfound_days']}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.DirectDatabaseQuery.NoCaching
+		delete_option( 'perfanalytics_count_other' );
+		update_option( 'perfanalytics_db_version', '1', true );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->insert( $names['paths'], array( 'path' => '/old/' ) );
+		$wpdb->insert(
+			$names['page_days'],
+			array(
+				'day'     => '2026-11-01',
+				'path_id' => $wpdb->insert_id,
+				'views'   => 7,
+			)
+		);
+		$wpdb->insert(
+			$names['referrer_days'],
+			array(
+				'day'    => '2026-11-01',
+				'domain' => 'example.com',
+				'views'  => 3,
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery
+	}
+
+	/**
+	 * Every row of the three version 1 tables, keyed by short name.
+	 *
+	 * @return array<string,array<int,array<string,string>>>
+	 */
+	private function rows(): array {
+		global $wpdb;
+		$out = array();
+		foreach ( array_diff_key( Tables::names(), array( 'notfound_days' => true ) ) as $short => $name ) {
+			$out[ $short ] = $wpdb->get_results( "SELECT * FROM {$name} ORDER BY 1, 2", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		}
+		return $out;
+	}
+
+	/**
+	 * SHOW CREATE TABLE for each table.
+	 *
+	 * @return array<string,string>
+	 */
+	private function create_sql(): array {
+		global $wpdb;
+		$out = array();
+		foreach ( Tables::names() as $short => $name ) {
+			$out[ $short ] = (string) $wpdb->get_var( "SHOW CREATE TABLE {$name}", 1 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+		}
+		return $out;
 	}
 
 	public function test_admin_init_with_the_current_version_adds_no_query_on_a_cold_cache() {

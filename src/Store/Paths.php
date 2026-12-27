@@ -7,8 +7,11 @@
 
 namespace Performant\PrivateAnalytics\Store;
 
+use Performant\PrivateAnalytics\Collect\Kind;
+
 /**
  * Maps paths to ids. Past the cap a new path is counted under "(other)" (SPEC §6 rule 6, §8 F10).
+ * "(search)" is reserved beside it (SPEC §9): outside the cap, so it is never refused.
  */
 final class Paths {
 
@@ -23,7 +26,7 @@ final class Paths {
 	public const DEFAULT = 50000;
 
 	/**
-	 * Maximum rows in the paths table, "(other)" included.
+	 * Maximum rows in the paths table, "(other)" included, "(search)" not.
 	 *
 	 * @var int
 	 */
@@ -32,7 +35,7 @@ final class Paths {
 	/**
 	 * Set the cap.
 	 *
-	 * @param int $cap Maximum rows in the paths table.
+	 * @param int $cap Maximum rows in the paths table, "(search)" not counted.
 	 */
 	public function __construct( int $cap = self::DEFAULT ) {
 		$this->cap = $cap;
@@ -105,7 +108,7 @@ final class Paths {
 	 */
 	private function add( string $table, array $fresh ): array {
 		global $wpdb;
-		$stored = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$stored = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE path <> %s", Kind::SEARCH_LABEL ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		if ( Tables::has_error() ) {
 			return array();
 		}
@@ -118,6 +121,10 @@ final class Paths {
 		$other_pending = array() === $other_stored && ! isset( $fresh[ self::OTHER ] );
 		$room          = max( 0, $this->cap - $stored - ( $other_pending ? 1 : 0 ) );
 
+		// "(search)" always gets its row and takes no room.
+		$reserved = isset( $fresh[ Kind::SEARCH_LABEL ] ) ? array( Kind::SEARCH_LABEL ) : array();
+		unset( $fresh[ Kind::SEARCH_LABEL ] );
+
 		// Busiest first, then byte order, so the busiest new pages get their own row.
 		$order = array_keys( $fresh );
 		usort(
@@ -125,7 +132,7 @@ final class Paths {
 			static fn( string $a, string $b ): int => ( $fresh[ $b ] <=> $fresh[ $a ] ) !== 0 ? $fresh[ $b ] <=> $fresh[ $a ] : strcmp( $a, $b )
 		);
 
-		$fit   = array_slice( $order, 0, $room );
+		$fit   = array_merge( $reserved, array_slice( $order, 0, $room ) );
 		$spill = array_slice( $order, $room );
 		$need  = array() === $spill ? $fit : array_values( array_unique( array_merge( $fit, array( self::OTHER ) ) ) );
 

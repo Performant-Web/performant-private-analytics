@@ -91,7 +91,7 @@ class AnalyticsFixtureTest extends WP_UnitTestCase {
 		} catch ( RuntimeException $e ) {
 			$this->assertStringContainsString( 'the tables are missing', $e->getMessage() );
 		}
-		$this->assertCount( 3, Tables::verify() );
+		$this->assertSame( array_values( Tables::names() ), Tables::verify() );
 	}
 
 	public function test_buffer_file_has_the_requested_lines(): void {

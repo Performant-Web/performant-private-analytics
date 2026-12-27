@@ -155,7 +155,7 @@ final class Tools {
 	}
 
 	/**
-	 * Empty the three tables and the buffer; reset the state but keep last_flush. Settings stay.
+	 * Empty every table and the buffer; reset the state but keep last_flush. Settings stay.
 	 */
 	public static function clear(): bool {
 		global $wpdb;

@@ -19,7 +19,7 @@ final class Lifecycle {
 	/**
 	 * Schema version the code expects. Bump it and add a migration.
 	 */
-	public const DB_VERSION = '1';
+	public const DB_VERSION = '2';
 
 	/**
 	 * Empty value of the perfanalytics_state option.
@@ -44,6 +44,7 @@ final class Lifecycle {
 	 */
 	private const OPTIONS = array(
 		'perfanalytics_count_logged_in',
+		'perfanalytics_count_other',
 		'perfanalytics_retention_months',
 		'perfanalytics_keep_data',
 		'perfanalytics_state',
@@ -238,6 +239,7 @@ final class Lifecycle {
 	private static function migrations(): array {
 		return array(
 			'1' => 'migrate_to_1',
+			'2' => 'migrate_to_2',
 		);
 	}
 
@@ -250,6 +252,16 @@ final class Lifecycle {
 		add_option( 'perfanalytics_count_logged_in', '0', '', true ); // Read on every public page: autoload.
 		add_option( 'perfanalytics_retention_months', 24, '', false );
 		add_option( 'perfanalytics_state', self::STATE_DEFAULTS, '', false );
+		return Tables::install();
+	}
+
+	/**
+	 * Version 2 (v0.2): the not-found table and its setting (SPEC §8 F11). Adds an empty table; changes no existing row.
+	 *
+	 * @return bool
+	 */
+	private static function migrate_to_2(): bool {
+		add_option( 'perfanalytics_count_other', '0', '', true ); // Read on every public 404 and search page: autoload.
 		return Tables::install();
 	}
 

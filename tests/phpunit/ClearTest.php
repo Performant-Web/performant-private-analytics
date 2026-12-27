@@ -41,6 +41,7 @@ class ClearTest extends WP_UnitTestCase {
 		$this->buffer->ensure_dir();
 		$this->buffer->clear();
 		AnalyticsFixture::seed_small();
+		Tables::upsert_notfound_days( array( array( gmdate( 'Y-m-d' ), 1, 3 ) ) );
 		$this->buffer->append( time(), '/a/', '(direct)' );
 		$this->buffer->append( time(), '/b/', 'example.com' );
 		$this->buffer->rotate();
@@ -95,6 +96,7 @@ class ClearTest extends WP_UnitTestCase {
 
 	public function test_clear_empties_tables_and_buffer_and_keeps_settings(): void {
 		$this->assertSame( 3, $this->buffer->count() );
+		$this->assertSame( 1, $this->counts()['notfound_days'] );
 		$response = $this->post();
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( array( 'cleared' => true ), $response->get_data() );

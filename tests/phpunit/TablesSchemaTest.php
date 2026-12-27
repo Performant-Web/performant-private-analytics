@@ -1,6 +1,6 @@
 <?php
 /**
- * The three tables.
+ * The tables.
  *
  * @package Performant\PrivateAnalytics
  */
@@ -54,7 +54,12 @@ class TablesSchemaTest extends WP_UnitTestCase {
 				'path_id' => array( 'path_id' ),
 			),
 			'referrer_days' => array( 'PRIMARY' => array( 'day', 'domain' ) ),
+			'notfound_days' => array(
+				'PRIMARY' => array( 'day', 'path_id' ),
+				'path_id' => array( 'path_id' ),
+			),
 		);
+		$this->assertSame( array_keys( $keys ), array_keys( Tables::names() ) );
 		foreach ( Tables::names() as $short => $name ) {
 			$found = array();
 			foreach ( $wpdb->get_results( "SHOW INDEX FROM {$name}", ARRAY_A ) as $row ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching

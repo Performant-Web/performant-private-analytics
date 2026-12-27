@@ -16,9 +16,9 @@ use WP_UnitTestCase;
  */
 class UninstallTest extends WP_UnitTestCase {
 
-	private const KEPT_OPTIONS = array( 'perfanalytics_count_logged_in', 'perfanalytics_retention_months', 'perfanalytics_keep_data', 'perfanalytics_db_version' );
+	private const KEPT_OPTIONS = array( 'perfanalytics_count_logged_in', 'perfanalytics_count_other', 'perfanalytics_retention_months', 'perfanalytics_keep_data', 'perfanalytics_db_version' );
 
-	private const ALL_OPTIONS = array( 'perfanalytics_count_logged_in', 'perfanalytics_retention_months', 'perfanalytics_keep_data', 'perfanalytics_state', 'perfanalytics_db_version' );
+	private const ALL_OPTIONS = array( 'perfanalytics_count_logged_in', 'perfanalytics_count_other', 'perfanalytics_retention_months', 'perfanalytics_keep_data', 'perfanalytics_state', 'perfanalytics_db_version' );
 
 	private const HOOKS = array( 'perfanalytics_flush', 'perfanalytics_cleanup' );
 
@@ -43,6 +43,7 @@ class UninstallTest extends WP_UnitTestCase {
 		Lifecycle::activate();
 		update_option( 'perfanalytics_keep_data', $keep ? '1' : '0' );
 		$wpdb->insert( Tables::names()['paths'], array( 'path' => '/kept' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		Tables::upsert_notfound_days( array( array( '2026-12-01', 1, 1 ) ) );
 		wp_mkdir_p( $this->folder() . '/sub' );
 		file_put_contents( $this->folder() . '/sub/buffer.log', "x\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 	}
@@ -84,6 +85,7 @@ class UninstallTest extends WP_UnitTestCase {
 			$this->assertTrue( $this->table_exists( $name ), $name );
 		}
 		$this->assertSame( '1', $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::names()['paths'] ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$this->assertSame( '1', $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::names()['notfound_days'] ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		foreach ( self::KEPT_OPTIONS as $option ) {
 			$this->assertNotSame( 'sentinel', get_option( $option, 'sentinel' ), $option );
 		}
@@ -125,7 +127,7 @@ class UninstallTest extends WP_UnitTestCase {
 
 		wp_delete_site( $sites[2] );
 		switch_to_blog( $sites[2] );
-		$this->assertSame( array_values( Tables::names() ), Tables::verify(), 'deleted site: all three tables gone' );
+		$this->assertSame( array_values( Tables::names() ), Tables::verify(), 'deleted site: every table gone' );
 		restore_current_blog();
 		foreach ( array( $sites[0], $sites[1] ) as $id ) {
 			switch_to_blog( $id );
