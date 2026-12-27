@@ -7,7 +7,7 @@
 | Slug | `performant-private-analytics` (free on WordPress.org: yes, not found on the plugin API 2026-12-25) |
 | Status | approved 2026-12-25 |
 | Category | site-health-performance |
-| Last updated | 2026-12-25 |
+| Last updated | 2026-12-26 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-private-analytics.md` (figures of 2026-12-25) |
 | Prefix | `perfanalytics_` (options, hooks, tables); namespace `Performant\PrivateAnalytics`; REST `performant-private-analytics/v1` |
@@ -67,6 +67,9 @@ Figures from the WordPress.org plugin API, 2026-12-25 (from the research file; n
 | Koko: under 1 KB added to pages | v0.1 (budget ≤ 1,024 bytes) | §10 |
 | Koko: collection endpoint that bypasses WordPress | later: v0.1 uses a REST route (works on every host and on multisite) and measures its cost; a lighter endpoint only if the measurement asks for it | §9, §10, §15 question 1 |
 | Unique visitors (several competitors) | not doing in v0.1: needs a hash of IP and user agent, which some readings of GDPR treat as personal data | §7 |
+| Koko: collection endpoint that bypasses WordPress (same row as above, the later part) | not in v0.2: it needs a file placed outside the plugin, which changes install and uninstall; the measurement in §15 question 1 does not ask for it. Left to the owner's decision | §15 question 1 |
+| 404 and search-result pages (the §7 line "not counted in v0.1") | **v0.2** | F11 |
+| Multisite network roll-up (the §11 line "No network roll-up in v0.1") | **v0.2** | F12 |
 
 ## 5. Search keywords
 
@@ -107,6 +110,8 @@ On top of STANDARDS.md §1. The category norm (Statify, Koko) is the same or str
 | Privacy policy suggestion text | yes |
 | Copy diagnostics (CORE C8) | yes |
 | Uninstall removes everything | yes |
+| **v0.2:** Count 404 and search-result pages (off by default; own table, own lists) | **v0.2** |
+| **v0.2:** Network roll-up screen for multisite (totals per site, read only) | **v0.2** |
 
 **Not doing (v1), and why:**
 - Unique visitors, sessions, bounce rate, time on page: need per-visit or per-person data (§6 rule 1).
@@ -115,7 +120,7 @@ On top of STANDARDS.md §1. The category norm (Statify, Koko) is the same or str
 - Real-time view: the flush runs once a minute; the screen says when it last ran.
 - A dashboard widget, admin-bar item or email report: design-guidance 6 and STANDARDS N13.
 - Importing data from other analytics plugins.
-- 404 and search-result pages: not counted in v0.1.
+- 404 and search-result pages: not counted in v0.1 (**v0.2:** F11, off by default).
 
 ## 8. User flows and acceptance criteria
 
@@ -167,6 +172,27 @@ On top of STANDARDS.md §1. The category norm (Statify, Koko) is the same or str
     - [ ] Given a GET to the hit route, then it is refused (405 or 404) and nothing is stored.
     - [ ] Given 50,000 distinct paths already stored, when a hit for a new path arrives, then it is counted under `(other)`, not as a new path.
 
+**v0.2 flows.** Everything above stays as written. Where F11 or F12 differs from a v0.1 line, it says so and applies only when its setting is on.
+
+11. **F11. 404 and search pages (v0.2).** Settings → "Also count 404 and search-result pages" (`perfanalytics_count_other`, off by default). Replaces the "404 page or search-results page" clause of F7 only when on; every other F7 exclusion (admin, login, feeds, previews, logged-in) still holds.
+    - [ ] Given the setting off, then F7 is unchanged: no beacon on a 404 or search page, and the Overview has no "Not found" or "Searches" list.
+    - [ ] Given the setting on and a logged-out visitor opens `/no-such-page/?x=1#a`, then the beacon is printed with kind `nf` and the stored path is `/no-such-page/`: no query string, no fragment. The row goes to the not-found table, never to the page-day table.
+    - [ ] Given a search-results page for `/?s=secret+term`, then the beacon sends kind `s` and no path; the row stored is (today, `(search)`) and the search term is stored nowhere, not even in memory beyond the request.
+    - [ ] Given 5,000 distinct not-found paths already stored, when a new one arrives, then it counts under `(other)`.
+    - [ ] Given the setting on and data present, then the Overview shows "Not found" (top 20 not-found paths with views, "Show more") and the search total beside the top lists, for the chosen range, with the same range rules as F3.
+    - [ ] Given no not-found views in the range, then the list shows an empty state saying none were counted and that the setting must be on to count them.
+    - [ ] Given the buffer file, the REST body or the response, then kind is a fixed value from the list `nf`, `s`; any other value gives 400 and nothing is stored (F10 rules apply unchanged).
+    - [ ] Given the setting turned off again, then existing rows stay, are still shown and are still cleaned by retention and "Clear all data".
+    - [ ] Given the not-found table is missing, then the status line is red with the cause and "Repair tables" (F4).
+12. **F12. Network roll-up (v0.2).** Multisite only. Network Admin → Analytics.
+    - [ ] Given a single-site install, then the network screen and its route do not exist.
+    - [ ] Given a network of 3 sites and a chosen range, then a table lists each site with its total views for the range, and a total row equal to the sum of the rows.
+    - [ ] Given a site with its tables missing or its plugin inactive, then its row says "not counting" with the cause, and the total leaves it out and says so.
+    - [ ] Given a user who is not a super admin (capability `manage_network_options`, filter `perfanalytics_network_capability`), then the menu is hidden and the route returns 403.
+    - [ ] Given a network of more than 100 sites, then the table is paged at 100 sites per page and each page runs one totals query per site on that page.
+    - [ ] Given a site's name or URL, then it is escaped where shown. No page path or referrer of any site is shown on this screen (totals only), and nothing is stored by the screen.
+    - [ ] Given the screen, then each site's row links to that site's own Analytics screen.
+
 ## 9. Design
 
 **How a view is counted (the write path).** The issue that matters most is the cost per view under page cache and traffic. v0.1 **buffers**:
@@ -200,6 +226,12 @@ The buffer lives in `wp_upload_dir()/performant-private-analytics/` with an `ind
 | 15 | `Admin\Status` | counting status (F4) from the last flush, buffer size and table check | Buffer, Tables |
 | 16 | `Export\Csv` | streams the two CSVs in batches | Query |
 | 17 | `Admin\Tools` | export, clear all, settings (retention, count logged-in) | Export, Tables, Settings |
+| 18 | `Collect\Kind` | **v0.2.** The allowed hit kinds (`page` default, `nf`, `s`), the `(search)` label; refuses anything else | none |
+| 19 | `Store\NotFound` | **v0.2.** The not-found table: path cap of 5,000, `(other)`, upserts, range queries | Tables |
+| 20 | `Network\Roll` | **v0.2.** Totals per site for a range, by `switch_to_blog` and `Report\Query`; skips sites without tables | Query |
+| 21 | `Network\Screen` | **v0.2.** Network Admin → Analytics: the per-site table, paging, capability | Roll |
+
+v0.2 changes to existing components, nothing else: `Beacon\Printer` also prints on 404 and search pages when `perfanalytics_count_other` is on and sends the kind; `Beacon\Script` stays ≤ 1,024 bytes (the kind adds a few bytes; the test in §12 still gates it); `Collect\HitRoute` and `Validator` accept the optional field `k`; `Aggregate\Flusher` sums the new kinds into `Store\NotFound` and the `(search)` day row; `Retention\Cleaner`, `Report\Query`, `Admin\AnalyticsScreen`, `Admin\Status`, `Admin\Tools` (the setting, Clear) and `Export\Csv` (a third file `date,path,views` for not-found, only when the setting has ever been on) cover the new table.
 
 **Tables** (created by dbDelta, verified on activation, STANDARDS §5.1):
 
@@ -208,6 +240,7 @@ The buffer lives in `wp_upload_dir()/performant-private-analytics/` with an `ind
 | `{prefix}perfanalytics_paths` | `id` int unsigned auto, `path` varchar(255) | primary `id`; unique `path` | 50,000 rows; new paths beyond count as `(other)`; paths no longer in any count row are deleted by the cleaner |
 | `{prefix}perfanalytics_page_days` | `day` date, `path_id` int unsigned, `views` int unsigned | primary (`day`, `path_id`); index (`path_id`) | retention setting; cap 1,000,000 rows, oldest days deleted first |
 | `{prefix}perfanalytics_referrer_days` | `day` date, `domain` varchar(191), `views` int unsigned | primary (`day`, `domain`) | retention setting; cap 500,000 rows, oldest days deleted first |
+| **v0.2:** `{prefix}perfanalytics_notfound_days` | `day` date, `path_id` int unsigned, `views` int unsigned (paths come from the same `paths` table; a separate cap of 5,000 not-found paths applies, counted by use) | primary (`day`, `path_id`); index (`path_id`) | retention setting; cap 100,000 rows, oldest days deleted first |
 
 The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 pages viewed every day for two years. The large-fixture test (§12) confirms the screen stays inside its budget at the cap; if not, the cap goes down.
 
@@ -216,6 +249,7 @@ The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 
 | Retention (months, 1 to 120), `perfanalytics_retention_months` | option, autoload off | 24 | yes |
 | Count logged-in users, `perfanalytics_count_logged_in` | option, autoload **yes** (read on every public page; one boolean) | off | yes |
 | Keep data on uninstall, `perfanalytics_keep_data` | option, autoload off | off | yes (it is the switch itself) |
+| **v0.2:** Count 404 and search pages, `perfanalytics_count_other` | option, autoload **yes** (read on every public 404 and search page by the beacon check; one boolean) | off | yes |
 | Last flush time, last error, dropped-hit count, oldest kept day after a cap trim (`perfanalytics_state`, one array: `last_flush`, `last_error`, `dropped`, `trimmed_before`) | option, autoload off | none | yes |
 | Schema version (`perfanalytics_db_version`) | option, autoload **yes** (read on every wp-admin screen by the upgrade check; one short string, so other admin screens add no query) | the current version | yes |
 | Paths, page-days, referrer-days | the three tables | empty | yes, unless "keep data" |
@@ -227,6 +261,7 @@ The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 
   - `GET /performant-private-analytics/v1/report?from=&to=&section=` (totals, days, pages, referrers; `page` and `per_page` up to 100): capability (filter `perfanalytics_view_capability`, default `manage_options`), nonce.
   - `POST /performant-private-analytics/v1/clear` and `POST /settings`: `manage_options`, nonce.
   - Export: an admin-post action with `manage_options` and a nonce (a file download).
+  - **v0.2:** `POST /hit` accepts one more optional field, `k` (`nf` or `s`); a body without it is a page view, as in v0.1. `GET /report` gains `section=notfound`. `GET /performant-private-analytics/v1/network?from=&to=&page=` exists on multisite only: `manage_network_options` (filter `perfanalytics_network_capability`), nonce. `POST /settings` accepts `count_other`.
 - **Hooks for developers:** filters `perfanalytics_view_capability`, `perfanalytics_bot_patterns` (add patterns), `perfanalytics_should_print_beacon` (return false to skip a page); action `perfanalytics_flushed` (rows written).
 - **Admin UI:** one submenu, Dashboard → Analytics (STANDARDS N2), with tabs Overview, Tools (export, clear, copy diagnostics) and Settings. Overview opens with the status line (STANDARDS §8.1). The chart is a server-rendered SVG bar chart with the data table beside it, no chart library. Empty, loading and error states on every list. Assets load only on this screen.
 
@@ -257,6 +292,9 @@ The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 
 | The flush job | ≤ 100,000 buffer lines per run, ≤ 20 s; writes in chunks of ≤ 500 rows | a test with a 100,000-line buffer on the large fixture |
 | The cleanup job | batches of ≤ 500 rows, ≤ 20 s, resumable | large-fixture test |
 | Our admin screen (30-day range) | ≤ 8 queries and every query using an index, on the large fixture (1,000,000 page-day rows) | query count and `EXPLAIN` in a test |
+| **v0.2:** Public 404 and search page with the setting on | +0 queries (the setting is autoloaded); the same script, still ≤ 1,024 bytes | the `frontend-zero` job with a 404 and a search URL added |
+| **v0.2:** Our admin screen (30-day range) with the not-found list | ≤ 9 queries, every one using an index, on the large fixture plus 100,000 not-found rows | query count and `EXPLAIN` in a test |
+| **v0.2:** Network screen | one totals query per site on the page (≤ 100), none unindexed; no page-day row is read, only sums | a test on a 100-site fixture |
 
 ## 11. Compatibility
 
@@ -265,7 +303,7 @@ The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 
 - Script optimisers that delay or combine JavaScript: the inline script has an id and `data-no-optimize`/`data-cfasync="false"` style markers where the optimiser documents them; the conflict run checks that a delayed beacon still sends once.
 - Security plugins that block REST for logged-out users: the screen's status line shows "no hits received" and names the cause; the fix guide explains the allow rule.
 - Consent plugins: nothing to consent to (no cookies, no personal data); the beacon is not blocked by default by any of them, which the conflict run checks.
-- Multisite: per site. Each site has its own tables, buffer (in its own uploads folder) and screen. Network activation creates tables per site and on `wp_initialize_site`; `wp_uninitialize_site` removes them (STANDARDS §5.5). No network roll-up in v0.1.
+- Multisite: per site. Each site has its own tables, buffer (in its own uploads folder) and screen. Network activation creates tables per site and on `wp_initialize_site`; `wp_uninitialize_site` removes them (STANDARDS §5.5). No network roll-up in v0.1 (**v0.2:** F12).
 - Block editor, classic editor, shortcodes, widgets: none used; the beacon is theme-independent and needs `wp_footer`. Themes that don't call `wp_footer` get no beacon; the status line says "no hits received".
 - WooCommerce: product, shop and cart pages are counted like any page; checkout and account pages are counted by path only. HPOS and block checkout declared compatible (no order data touched).
 
@@ -288,8 +326,13 @@ The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 
 | F10 | PHPUnit `HitRouteTest` | bad shapes 400; GET refused; path cap gives `(other)` |
 | P4, P5, F9, §14 | upgrade suite and leftover scan | nothing remains after uninstall; keep-data keeps tables and settings only |
 | §11 | nightly conflict run with page-cache plugins | a cached page still counts once |
+| F11 | PHPUnit `KindTest`, `PrinterOtherTest`, `NotFoundStoreTest` | setting off: no beacon on 404 or search; on: right kind; bad kind 400; path cap gives `(other)`; no search term or query stored anywhere (a dump of tables and buffer) |
+| F11, §6 rules 1–3 | Playwright `other.spec` (main flow) | a 404 view adds 1 to the not-found list after a flush; one POST, own host, no cookie |
+| F11, F4 | PHPUnit `StatusTest` (extended) | red with "Repair tables" when the not-found table is missing |
+| F12 | PHPUnit multisite `NetworkRollTest` | total equals the sum of rows; a site with missing tables is named and left out; 403 for a site admin; single site has no route |
+| F12, §10 | multisite budget test (100 sites) | one indexed totals query per site |
 
-Edge cases to test: a path with non-ASCII characters (stored as sent, percent-encoded form normalised once); a trailing slash and none (`/a` and `/a/` are different paths, as WordPress serves them); the site in a subdirectory; a day boundary in a time zone with daylight saving; two flushes at once (a lock: the second exits); a buffer file deleted mid-run; the uploads folder not writable (red status, nothing fatal); a very long referrer host; an IDN referrer; 0 views in a range; multisite `switch_to_blog`; a page served to a bot that runs JavaScript.
+Edge cases to test:  a path with non-ASCII characters (stored as sent, percent-encoded form normalised once); a trailing slash and none (`/a` and `/a/` are different paths, as WordPress serves them); the site in a subdirectory; a day boundary in a time zone with daylight saving; two flushes at once (a lock: the second exits); a buffer file deleted mid-run; the uploads folder not writable (red status, nothing fatal); a very long referrer host; an IDN referrer; 0 views in a range; multisite `switch_to_blog`; a page served to a bot that runs JavaScript. **v0.2:** a 404 for a URL holding an email address (only the path is kept, as for any path); a 404 inside a site subdirectory; a search with an empty term; switching the setting off and on while the buffer holds `nf` lines; a network site deleted while the roll-up runs.
 
 ## 13. Privacy, security and outside connections
 
@@ -321,3 +364,10 @@ All read 2026-12-25; details in factory `research/performant-private-analytics.m
 - Review lists `wordpress.org/support/plugin/<slug>/reviews/?filter=1` and `?filter=2` for WP Statistics, SlimStat, Burst Statistics and Independent Analytics.
 - Slug check: `performant-private-analytics` not found on the plugin API.
 - WordPress functions named above (`wp_add_privacy_policy_content`, `wp_upload_dir`, dbDelta, WP-Cron, REST `permission_callback`): developer.wordpress.org, not re-read for this draft.
+
+## 17. v0.2: decisions left to the owner
+
+Not written into this spec; each needs a decision first. Recommendation in brackets.
+- A lighter collection endpoint (a file outside the plugin): changes install and uninstall; the §15 measurement does not ask for it. [Not now.]
+- Unique visitors: needs a hash of IP and user agent, which is new personal data (§6 rule 1). [Never.]
+- Pro candidates named in the roadmap: not in this repo; they stay where they are.
