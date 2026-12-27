@@ -1,12 +1,13 @@
 <?php
 /**
- * The two CSV downloads: pages and referrers, for a range.
+ * The three CSV downloads: pages, referrers and pages not found, for a range.
  *
  * @package Performant\PrivateAnalytics
  */
 
 namespace Performant\PrivateAnalytics\Export;
 
+use Performant\PrivateAnalytics\Collect\Kind;
 use Performant\PrivateAnalytics\Report\Query;
 use Performant\PrivateAnalytics\Store\Tables;
 
@@ -44,8 +45,8 @@ final class Csv {
 			wp_die( esc_html__( 'You are not allowed to do this.', 'performant-private-analytics' ), '', array( 'response' => 403 ) );
 		}
 		$type = isset( $_POST['type'] ) ? sanitize_key( wp_unslash( $_POST['type'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-		if ( ! in_array( $type, array( 'pages', 'referrers' ), true ) ) {
-			wp_die( esc_html__( 'Choose what to export: pages or referrers.', 'performant-private-analytics' ), '', array( 'response' => 400 ) );
+		if ( ! in_array( $type, array( 'pages', 'referrers', 'notfound' ), true ) ) {
+			wp_die( esc_html__( 'Choose what to export: pages, referrers or pages not found.', 'performant-private-analytics' ), '', array( 'response' => 400 ) );
 		}
 		$text  = static fn( string $key ): ?string => isset( $_POST[ $key ] ) && '' !== $_POST[ $key ] ? sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) : null; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		$range = Query::range( (string) $text( 'range' ), $text( 'from' ), $text( 'to' ) );
@@ -78,21 +79,21 @@ final class Csv {
 	 * Write the header and every row to a stream, flushing after each batch.
 	 *
 	 * @param resource $out  Writable stream.
-	 * @param string   $type `pages` or `referrers`.
+	 * @param string   $type `pages`, `referrers` or `notfound`.
 	 * @param string   $from First day, Y-m-d.
 	 * @param string   $to   Last day, Y-m-d.
 	 * @return bool False when a read failed part way (the file is then incomplete).
 	 */
 	public static function write( $out, string $type, string $from, string $to ): bool {
-		$pages = 'pages' === $type;
-		self::put( $out, array( 'date', $pages ? 'path' : 'referrer', 'views' ) );
+		$by_path = 'referrers' !== $type; // Pages and not-found rows are keyed by path id; referrers by domain.
+		self::put( $out, array( 'date', $by_path ? 'path' : 'referrer', 'views' ) );
 		$day    = $from;
-		$last   = $pages ? 0 : '';
+		$last   = $by_path ? 0 : '';
 		$held   = array(); // The current day's rows, held to write them by path (path ids are not in path order).
 		$held_d = '';
 		do {
 			$full = false;
-			$rows = self::read( $pages, $from, $to, $day, $last );
+			$rows = self::read( $type, $from, $to, $day, $last );
 			if ( null === $rows ) {
 				// Headers are already sent, so the status can't say so; the file itself must (SPEC §6 rule 8).
 				// The `#` keeps the formula guard away from it.
@@ -100,12 +101,12 @@ final class Csv {
 				return false;
 			}
 			foreach ( $rows as $row ) {
-				if ( $pages && $held_d !== $row['day'] ) {
+				if ( $by_path && $held_d !== $row['day'] ) {
 					self::put_day( $out, $held_d, $held );
 					$held   = array();
 					$held_d = $row['day'];
 				}
-				if ( $pages ) {
+				if ( $by_path ) {
 					$held[ $row['name'] ] = $row['views'];
 				} else {
 					self::put( $out, array( $row['day'], $row['name'], $row['views'] ) );
@@ -114,7 +115,7 @@ final class Csv {
 			if ( array() !== $rows ) {
 				$end  = end( $rows );
 				$day  = $end['day'];
-				$last = $pages ? (int) $end['key'] : $end['name'];
+				$last = $by_path ? (int) $end['key'] : $end['name'];
 			}
 			if ( function_exists( 'flush' ) ) {
 				flush();
@@ -128,19 +129,20 @@ final class Csv {
 	/**
 	 * One keyset batch after (day, key), or null on a database error.
 	 *
-	 * @param bool       $pages Pages (true) or referrers.
+	 * @param string     $type  `pages`, `referrers` or `notfound`.
 	 * @param string     $from  First day.
 	 * @param string     $to    Last day.
 	 * @param string     $day   Day of the last row read.
-	 * @param int|string $last  Path id (pages) or domain (referrers) of the last row read.
+	 * @param int|string $last  Path id (pages, not found) or domain (referrers) of the last row read.
 	 * @return array<int,array{day:string,name:string,key:string,views:int}>|null
 	 */
-	private static function read( bool $pages, string $from, string $to, string $day, $last ): ?array {
+	private static function read( string $type, string $from, string $to, string $day, $last ): ?array {
 		global $wpdb;
 		$names = Tables::names();
-		if ( $pages ) {
-			$sql = "SELECT d.day AS day, p.path AS name, d.path_id AS k, d.views AS views FROM {$names['page_days']} d INNER JOIN {$names['paths']} p ON p.id = d.path_id"
-				. ' WHERE d.day BETWEEN %s AND %s AND (d.day > %s OR (d.day = %s AND d.path_id > %d)) ORDER BY d.day, d.path_id LIMIT %d';
+		if ( 'referrers' !== $type ) {
+			$table = 'notfound' === $type ? $names['notfound_days'] : $names['page_days'];
+			$sql   = "SELECT d.day AS day, p.path AS name, d.path_id AS k, d.views AS views FROM {$table} d INNER JOIN {$names['paths']} p ON p.id = d.path_id"
+				. " WHERE d.day BETWEEN %s AND %s AND p.path <> '" . Kind::SEARCH_LABEL . "' AND (d.day > %s OR (d.day = %s AND d.path_id > %d)) ORDER BY d.day, d.path_id LIMIT %d";
 		} else {
 			$sql = "SELECT day, domain AS name, domain AS k, views FROM {$names['referrer_days']}"
 				. ' WHERE day BETWEEN %s AND %s AND (day > %s OR (day = %s AND domain > %s)) ORDER BY day, domain LIMIT %d';

@@ -10,6 +10,7 @@ namespace Performant\PrivateAnalytics\Admin;
 use Performant\PrivateAnalytics\Buffer\File;
 use Performant\PrivateAnalytics\Export\Csv;
 use Performant\PrivateAnalytics\Lifecycle;
+use Performant\PrivateAnalytics\Report\Query;
 use Performant\PrivateAnalytics\Report\Routes;
 use Performant\PrivateAnalytics\Store\Tables;
 use WP_Error;
@@ -196,7 +197,12 @@ final class Tools {
 		echo '<p>';
 		AnalyticsScreen::range_fields( '30d', '', '' );
 		echo '</p><p><button type="submit" name="type" value="pages" class="button">' . esc_html__( 'Export pages (CSV)', 'performant-private-analytics' ) . '</button> ';
-		echo '<button type="submit" name="type" value="referrers" class="button">' . esc_html__( 'Export referrers (CSV)', 'performant-private-analytics' ) . '</button></p></form>';
+		echo '<button type="submit" name="type" value="referrers" class="button">' . esc_html__( 'Export referrers (CSV)', 'performant-private-analytics' ) . '</button>';
+		// Offered only once the not-found section has ever been on (SPEC §9); the type itself is always valid.
+		if ( true === ( new Query() )->shows_notfound() ) {
+			echo ' <button type="submit" name="type" value="notfound" class="button">' . esc_html__( 'Export pages not found (CSV)', 'performant-private-analytics' ) . '</button>';
+		}
+		echo '</p></form>';
 
 		echo '<h2>' . esc_html__( 'Clear all data', 'performant-private-analytics' ) . '</h2>';
 		echo '<p>' . esc_html__( "Deletes every stored view and referrer count, and any views not yet counted. Settings are kept. This can't be undone.", 'performant-private-analytics' ) . '</p>';

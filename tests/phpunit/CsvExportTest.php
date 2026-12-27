@@ -11,6 +11,7 @@ namespace Performant\PrivateAnalytics\Tests;
 
 use Performant\PrivateAnalytics\Export\Csv;
 use Performant\PrivateAnalytics\Report\Query;
+use Performant\PrivateAnalytics\Admin\Tools;
 use Performant\PrivateAnalytics\Store\Tables;
 use Performant\PrivateAnalytics\Tests\Fixtures\AnalyticsFixture;
 use RuntimeException;
@@ -235,5 +236,67 @@ class CsvExportTest extends WP_UnitTestCase {
 		$this->assertLessThan( 8 * 1024 * 1024, $rise );
 		$this->assertGreaterThanOrEqual( (int) ceil( $total / 1000 ), $batches );
 		$this->assertLessThanOrEqual( (int) ceil( $total / 1000 ) + 1, $batches );
+	}
+
+	public function test_notfound_csv_lists_the_days_and_paths_without_search(): void {
+		AnalyticsFixture::seed_notfound_small();
+		AnalyticsFixture::insert_notfound( array( '=evil' => array( ( new \DateTimeImmutable( 'yesterday', wp_timezone() ) )->format( 'Y-m-d' ) => 1 ) ), 800100 );
+		$range = Query::range( '30d' );
+		$rows  = $this->export( 'notfound', $range );
+
+		$this->assertSame( array( 'date', 'path', 'views' ), array_shift( $rows ) );
+		$this->assertCount( 3 * 29 + 1, $rows, 'three paths over the 29 days of the 30d range, the (search) row left out, and =evil once' );
+		$this->assertSame( array(), array_filter( $rows, static fn( $r ) => '(search)' === $r[1] ) );
+		$this->assertContains( "'=evil", array_column( $rows, 1 ), 'a path starting = is guarded' );
+		// Order by the path as stored: the guard's leading quote is not part of it.
+		$keys   = array_map( static fn( $r ) => array( $r[0], preg_replace( "/^'(?==)/", '', $r[1] ) ), $rows );
+		$sorted = $keys;
+		usort( $sorted, static fn( $a, $b ) => array( $a[0], $a[1] ) <=> array( $b[0], $b[1] ) );
+		$this->assertSame( $sorted, $keys, 'ordered by date then path' );
+	}
+
+	public function test_notfound_csv_streams_the_large_fixture(): void {
+		AnalyticsFixture::seed_notfound_large( 100000 );
+		$range = array(
+			'from' => ( new \DateTimeImmutable( 'yesterday', wp_timezone() ) )->modify( '-729 days' )->format( 'Y-m-d' ),
+			'to'   => ( new \DateTimeImmutable( 'today', wp_timezone() ) )->format( 'Y-m-d' ),
+		);
+		global $wpdb;
+		$table = Tables::names()['notfound_days'];
+		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		$out = fopen( 'php://temp', 'w+' );
+		if ( function_exists( 'memory_reset_peak_usage' ) ) {
+			memory_reset_peak_usage();
+		}
+		$peak_before = memory_get_peak_usage();
+		$this->assertTrue( Csv::write( $out, 'notfound', $range['from'], $range['to'] ) );
+		$rise = memory_get_peak_usage() - $peak_before;
+		rewind( $out );
+		$lines = 0;
+		while ( false !== fgets( $out ) ) {
+			++$lines;
+		}
+		fclose( $out );
+
+		$this->assertSame( $total + 1, $lines, 'one line per row and the header' );
+		$this->assertLessThan( 8 * 1024 * 1024, $rise );
+	}
+
+	public function test_tools_offers_the_notfound_export_only_when_it_is_shown(): void {
+		$has_button = static function (): bool {
+			ob_start();
+			Tools::render();
+			return false !== strpos( (string) ob_get_clean(), 'value="notfound"' );
+		};
+		$this->assertFalse( $has_button(), 'setting off, no rows' );
+
+		AnalyticsFixture::insert_notfound( array( '/gone/' => array( ( new \DateTimeImmutable( 'yesterday', wp_timezone() ) )->format( 'Y-m-d' ) => 1 ) ) );
+		$this->assertTrue( $has_button(), 'setting off, rows present' );
+
+		$this->drop_all();
+		Tables::install();
+		update_option( 'perfanalytics_count_other', '1', true );
+		$this->assertTrue( $has_button(), 'setting on' );
 	}
 }
