@@ -10,6 +10,7 @@ namespace Performant\PrivateAnalytics\Tests;
 use Performant\PrivateAnalytics\Aggregate\Flusher;
 use Performant\PrivateAnalytics\Buffer\File;
 use Performant\PrivateAnalytics\Lifecycle;
+use Performant\PrivateAnalytics\Store\NotFound;
 use Performant\PrivateAnalytics\Store\Tables;
 use WP_UnitTestCase;
 
@@ -361,5 +362,77 @@ class FlusherTest extends WP_UnitTestCase {
 		( new Flusher() )->run();
 		$this->assertGreaterThan( 0, $this->state()['last_flush'] );
 		$this->assertSame( '', $this->state()['last_error'] );
+	}
+
+	private function notfound_rows(): array {
+		global $wpdb;
+		$names = Tables::names();
+		$rows  = $wpdb->get_results( "SELECT d.day, p.path, d.views FROM {$names['notfound_days']} d JOIN {$names['paths']} p ON p.id = d.path_id", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$out   = array();
+		foreach ( $rows as $row ) {
+			$out[ $row['day'] . ' ' . $row['path'] ] = (int) $row['views'];
+		}
+		ksort( $out );
+		return $out;
+	}
+
+	private function kinds_buffer( array $paths ): void {
+		$t      = strtotime( '2026-06-10 12:00:00 UTC' );
+		$buffer = new File();
+		foreach ( $paths as $path ) {
+			$buffer->append( $t, $path, '', 'nf' );
+		}
+	}
+
+	public function test_nf_and_s_lines_fill_notfound_days_and_nothing_else() {
+		$t = strtotime( '2026-06-10 12:00:00 UTC' );
+		$this->kinds_buffer( array( '/gone/', '/gone/', '/gone/' ) );
+		$buffer = new File();
+		$buffer->append( $t, '', '', 's' );
+		$buffer->append( $t, '', '', 's' );
+		( new Flusher() )->run();
+		$this->assertSame(
+			array(
+				'2026-06-10 (search)' => 2,
+				'2026-06-10 /gone/'   => 3,
+			),
+			$this->notfound_rows()
+		);
+		$this->assertSame( array(), $this->pages() );
+		$this->assertSame( array(), $this->referrers() );
+		$this->assertSame( 0, ( new File() )->count() );
+
+		( new Flusher() )->run();
+		$this->assertSame( 3, $this->notfound_rows()['2026-06-10 /gone/'] );
+	}
+
+	public function test_a_third_path_over_a_not_found_cap_of_two_lands_under_other() {
+		$this->kinds_buffer( array( '/a', '/a', '/b', '/b', '/c' ) );
+		( new Flusher( null, null, new NotFound( 2 ) ) )->run();
+		$this->assertSame(
+			array(
+				'2026-06-10 (other)' => 1,
+				'2026-06-10 /a'      => 2,
+				'2026-06-10 /b'      => 2,
+			),
+			$this->notfound_rows()
+		);
+	}
+
+	public function test_a_failed_not_found_upsert_rolls_back_the_page_rows_and_keeps_the_buffer() {
+		global $wpdb;
+		$t = strtotime( '2026-06-10 12:00:00 UTC' );
+		$this->buffer( array( array( $t, '/a', '' ) ) );
+		$this->kinds_buffer( array( '/gone/' ) );
+		$names = Tables::names();
+		$wpdb->query( "DROP TABLE {$names['notfound_days']}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		try {
+			( new Flusher() )->run();
+			$this->assertSame( array(), $this->pages() );
+			$this->assertSame( 2, ( new File() )->count() );
+			$this->assertNotSame( '', $this->state()['last_error'] );
+		} finally {
+			$this->restore();
+		}
 	}
 }

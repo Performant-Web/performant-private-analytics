@@ -93,7 +93,7 @@ class BufferFileTest extends WP_UnitTestCase {
 		$this->assertCount( 4, file( $buffer->dir() . $batches[0] ) );
 		$this->assertCount( 3, file( $buffer->dir() . 'buffer.php' ) );
 		$this->assertSame( 5, $buffer->count() );
-		$this->assertSame( array( array( 1, '/p1', '' ), array( 2, '/p2', '' ) ), $buffer->read( $batches[0], 2 ) );
+		$this->assertSame( array( array( 1, '/p1', '', 'page' ), array( 2, '/p2', '', 'page' ) ), $buffer->read( $batches[0], 2 ) );
 		$buffer->consume( $batches[0], 2 );
 		$this->assertCount( 1, $buffer->read( $batches[0], 10 ) );
 		$this->assertSame( 3, $buffer->count() );
@@ -110,8 +110,8 @@ class BufferFileTest extends WP_UnitTestCase {
 		$buffer->rotate();
 		$batches = $buffer->batches();
 		$this->assertCount( 2, $batches );
-		$this->assertSame( array( array( 1, '/a', '' ) ), $buffer->read( $batches[0], 5 ) );
-		$this->assertSame( array( array( 2, '/b', '' ) ), $buffer->read( $batches[1], 5 ) );
+		$this->assertSame( array( array( 1, '/a', '', 'page' ) ), $buffer->read( $batches[0], 5 ) );
+		$this->assertSame( array( array( 2, '/b', '', 'page' ) ), $buffer->read( $batches[1], 5 ) );
 	}
 
 	public function test_read_only_folder_fails_quietly() {
@@ -157,5 +157,30 @@ class BufferFileTest extends WP_UnitTestCase {
 		Lifecycle::activate();
 		$this->assertFileExists( $buffer->dir() . 'index.php' );
 		$this->assertFileExists( $buffer->dir() . '.htaccess' );
+	}
+
+	public function test_a_v01_line_reads_as_page_and_new_kinds_round_trip() {
+		$buffer = new File();
+		$buffer->append( 1, '/p', 'a.test' );
+		$buffer->append( 2, '/gone/', '', 'nf' );
+		$buffer->append( 3, '/ignored/', 'x.test', 's' );
+		$buffer->rotate();
+		$batch = $buffer->batches()[0];
+		$this->assertStringContainsString( "2\t/gone/\t\tnf\n", (string) file_get_contents( $buffer->dir() . $batch ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$this->assertStringContainsString( "3\t\t\ts\n", (string) file_get_contents( $buffer->dir() . $batch ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$this->assertSame(
+			array( array( 1, '/p', 'a.test', 'page' ), array( 2, '/gone/', '', 'nf' ), array( 3, '', '', 's' ) ),
+			$buffer->read( $batch, 10 )
+		);
+	}
+
+	public function test_malformed_kind_lines_are_left_out_but_consumed() {
+		$buffer = new File();
+		$buffer->append( 1, '/ok', '' );
+		$buffer->rotate();
+		$batch = $buffer->batches()[0];
+		$bad   = "2\t/a\t\ts\n3\t\t\tnf\n4\t/a\t\tzz\n";
+		file_put_contents( $buffer->dir() . $batch, $bad, FILE_APPEND ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		$this->assertSame( array( array( 1, '/ok', '', 'page' ) ), $buffer->read( $batch, 10 ) );
 	}
 }

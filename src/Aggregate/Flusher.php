@@ -8,7 +8,9 @@
 namespace Performant\PrivateAnalytics\Aggregate;
 
 use Performant\PrivateAnalytics\Buffer\File;
+use Performant\PrivateAnalytics\Collect\Kind;
 use Performant\PrivateAnalytics\Lifecycle;
+use Performant\PrivateAnalytics\Store\NotFound;
 use Performant\PrivateAnalytics\Store\Paths;
 use Performant\PrivateAnalytics\Store\Tables;
 
@@ -44,14 +46,23 @@ final class Flusher {
 	private Paths $paths;
 
 	/**
+	 * Not-found paths, under their own cap.
+	 *
+	 * @var NotFound
+	 */
+	private NotFound $not_found;
+
+	/**
 	 * Set the parts.
 	 *
-	 * @param File|null  $buffer The buffer.
-	 * @param Paths|null $paths  Path ids.
+	 * @param File|null     $buffer    The buffer.
+	 * @param Paths|null    $paths     Path ids.
+	 * @param NotFound|null $not_found Not-found path ids.
 	 */
-	public function __construct( ?File $buffer = null, ?Paths $paths = null ) {
-		$this->buffer = $buffer ?? new File();
-		$this->paths  = $paths ?? new Paths();
+	public function __construct( ?File $buffer = null, ?Paths $paths = null, ?NotFound $not_found = null ) {
+		$this->buffer    = $buffer ?? new File();
+		$this->paths     = $paths ?? new Paths();
+		$this->not_found = $not_found ?? new NotFound( NotFound::DEFAULT, $this->paths );
 	}
 
 	/**
@@ -97,8 +108,6 @@ final class Flusher {
 		$this->buffer->rotate();
 
 		$read  = $this->read_batches();
-		$pages = $read['pages'];
-		$refs  = $read['refs'];
 		$taken = $read['taken'];
 		$total = $read['total'];
 
@@ -106,7 +115,7 @@ final class Flusher {
 			$this->save_state( array( 'last_flush' => time() ), $dropped );
 			return;
 		}
-		$written = $this->write( $pages, $refs, $total );
+		$written = $this->write( $read );
 		if ( $written < 0 ) {
 			$missing = array() !== Tables::verify();
 			$this->save_state( array( 'last_error' => $missing ? 'tables_missing' : 'flush_failed' ), $dropped );
@@ -126,7 +135,7 @@ final class Flusher {
 			/**
 			 * Fires after a flush wrote rows.
 			 *
-			 * @param int $rows_written Page-day plus referrer-day rows upserted.
+			 * @param int $rows_written Page-day, referrer-day and not-found-day rows upserted.
 			 */
 			do_action( 'perfanalytics_flushed', $written );
 		}
@@ -135,19 +144,29 @@ final class Flusher {
 	/**
 	 * Read batches oldest first, up to the line and time caps, and sum them in memory.
 	 *
-	 * @return array{pages:array<int|string,array<string,int>>,refs:array<int|string,array<string,int>>,taken:array<int,array{0:string,1:int}>,total:int}
+	 * @return array{pages:array<int|string,array<string,int>>,refs:array<int|string,array<string,int>>,nf:array<int|string,array<string,int>>,search:array<int|string,int>,taken:array<int,array{0:string,1:int}>,total:int}
 	 */
 	private function read_batches(): array {
-		$pages = array();
-		$refs  = array();
-		$taken = array();
-		$total = 0;
-		$start = microtime( true );
+		$pages  = array();
+		$refs   = array();
+		$nf     = array();
+		$search = array();
+		$taken  = array();
+		$total  = 0;
+		$start  = microtime( true );
 		foreach ( $this->buffer->batches() as $batch ) {
 			$room  = self::MAX_LINES - $total;
 			$lines = $this->buffer->read( $batch, $room );
 			foreach ( $lines as $line ) {
-				$day                       = wp_date( 'Y-m-d', $line[0] );
+				$day = wp_date( 'Y-m-d', $line[0] );
+				if ( Kind::SEARCH === $line[3] ) {
+					$search[ $day ] = ( $search[ $day ] ?? 0 ) + 1;
+					continue;
+				}
+				if ( Kind::NOT_FOUND === $line[3] ) {
+					$nf[ $day ][ $line[1] ] = ( $nf[ $day ][ $line[1] ] ?? 0 ) + 1;
+					continue;
+				}
 				$pages[ $day ][ $line[1] ] = ( $pages[ $day ][ $line[1] ] ?? 0 ) + 1;
 				if ( '' !== $line[2] ) { // Empty is the site's own host: not a referrer (F2).
 					$refs[ $day ][ $line[2] ] = ( $refs[ $day ][ $line[2] ] ?? 0 ) + 1;
@@ -160,28 +179,34 @@ final class Flusher {
 			}
 		}
 		return array(
-			'pages' => $pages,
-			'refs'  => $refs,
-			'taken' => $taken,
-			'total' => $total,
+			'pages'  => $pages,
+			'refs'   => $refs,
+			'nf'     => $nf,
+			'search' => $search,
+			'taken'  => $taken,
+			'total'  => $total,
 		);
 	}
 
 	/**
 	 * Write the sums in one transaction.
 	 *
-	 * @param array<int|string,array<string,int>> $pages Day => path => views.
-	 * @param array<int|string,array<string,int>> $refs  Day => domain => views.
-	 * @param int                                 $total Lines summed.
+	 * @param array{pages:array<int|string,array<string,int>>,refs:array<int|string,array<string,int>>,nf:array<int|string,array<string,int>>,search:array<int|string,int>,total:int} $read The sums from read_batches().
 	 * @return int Rows written, or -1 when nothing was.
 	 */
-	private function write( array $pages, array $refs, int $total ): int {
+	private function write( array $read ): int {
 		global $wpdb;
-		if ( 0 === $total ) {
+		$pages = $read['pages'];
+		$refs  = $read['refs'];
+		if ( 0 === $read['total'] ) {
 			return 0;
 		}
-		$ids = $this->paths->ids( $this->path_views( $pages ) );
-		if ( array() === $ids ) {
+		$ids = array() === $pages ? array() : $this->paths->ids( $this->path_views( $pages ) );
+		if ( array() === $ids && array() !== $pages ) {
+			return -1;
+		}
+		$nf_rows = $this->not_found->rows( $read['nf'], $read['search'] );
+		if ( null === $nf_rows ) {
 			return -1;
 		}
 		$page_rows = array();
@@ -204,10 +229,11 @@ final class Flusher {
 		$wpdb->query( 'START TRANSACTION' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$a   = Tables::upsert_page_days( $page_rows );
 		$b   = $a < 0 ? -1 : Tables::upsert_referrer_days( $ref_rows );
-		$end = $b < 0 ? 'ROLLBACK' : 'COMMIT';
+		$c   = $b < 0 ? -1 : Tables::upsert_notfound_days( $nf_rows );
+		$end = $c < 0 ? 'ROLLBACK' : 'COMMIT';
 		$wpdb->query( $end ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 		$wpdb->suppress_errors( $suppressed );
-		return $b < 0 ? -1 : $a + $b;
+		return $c < 0 ? -1 : $a + $b + $c;
 	}
 
 	/**

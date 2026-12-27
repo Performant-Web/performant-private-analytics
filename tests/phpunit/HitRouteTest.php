@@ -147,4 +147,74 @@ class HitRouteTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( '/second', $this->buffer_text() );
 		$this->assertSame( 1, ( new File() )->take_dropped() );
 	}
+
+	private function set_other( string $value ): void {
+		update_option( 'perfanalytics_count_other', $value );
+	}
+
+	public function test_nf_hit_stores_the_stripped_path_and_kind() {
+		$this->set_other( '1' );
+		$response = $this->post( '{"p":"/no-such-page/?x=1#a","k":"nf"}' );
+		$this->assertSame( 204, $response->get_status() );
+		$this->assertStringContainsString( "\t/no-such-page/\t\tnf\n", $this->buffer_text() );
+		$this->assertSame( array( array( 1, '/no-such-page/', '', 'nf' ) ), $this->read_lines() );
+	}
+
+	public function test_search_hit_stores_an_empty_path_even_when_one_is_sent() {
+		$this->set_other( '1' );
+		$this->assertSame( 204, $this->post( '{"k":"s"}' )->get_status() );
+		$this->assertSame( 204, $this->post( '{"k":"s","p":"/?s=secret"}' )->get_status() );
+		$lines = $this->read_lines();
+		$this->assertCount( 2, $lines );
+		foreach ( $lines as $line ) {
+			$this->assertSame( array( '', '', 's' ), array_slice( $line, 1 ) );
+		}
+		$this->assertStringNotContainsString( 'secret', $this->buffer_text() );
+	}
+
+	/**
+	 * Each kind takes the same route.
+	 *
+	 * @dataProvider bad_kinds
+	 * @param string $body Request body.
+	 */
+	public function test_a_bad_kind_or_a_nf_without_a_path_is_400_and_stores_nothing( string $body ) {
+		$this->set_other( '1' );
+		$this->assertSame( 400, $this->post( $body )->get_status() );
+		$this->assertSame( '', $this->buffer_text() );
+	}
+
+	public function bad_kinds(): array {
+		return array(
+			array( '{"p":"/a/","k":"x"}' ),
+			array( '{"p":"/a/","k":""}' ),
+			array( '{"p":"/a/","k":"page"}' ),
+			array( '{"p":"/a/","k":1}' ),
+			array( '{"k":"nf"}' ),
+			array( '{"k":"s","p":5}' ),
+			array( '{"k":"s","p":"' . str_repeat( 'a', 1100 ) . '"}' ),
+		);
+	}
+
+	public function test_with_the_setting_off_nf_and_s_hits_answer_204_and_store_nothing() {
+		$this->set_other( '0' );
+		$this->assertSame( 204, $this->post( '{"p":"/gone/","k":"nf"}' )->get_status() );
+		$this->assertSame( 204, $this->post( '{"k":"s"}' )->get_status() );
+		$this->assertSame( '', $this->buffer_text() );
+	}
+
+	/**
+	 * Parsed lines of the buffer.
+	 *
+	 * @return array<int,array<int,mixed>>
+	 */
+	private function read_lines(): array {
+		$buffer = new File();
+		$buffer->rotate();
+		$batches = $buffer->batches();
+		return array() === $batches ? array() : array_map(
+			static fn( array $l ): array => array( 1, $l[1], $l[2], $l[3] ),
+			$buffer->read( $batches[0], 10 )
+		);
+	}
 }

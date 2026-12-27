@@ -74,6 +74,13 @@ final class HitRoute {
 		if ( BotFilter::is_bot( $agent ) ) {
 			return $response;
 		}
+		if ( Kind::PAGE !== $fields['kind'] ) {
+			// Not-found and search hits count only when on; no referrer is stored for them (SPEC §8 F11).
+			if ( '1' === get_option( 'perfanalytics_count_other' ) ) {
+				self::buffer()->append( time(), $fields['path'], '', $fields['kind'] );
+			}
+			return $response;
+		}
 		$domain = ReferrerNormaliser::domain( $fields['referrer'] );
 		self::buffer()->append( time(), $fields['path'], $domain ?? '' );
 		return $response;
@@ -95,19 +102,31 @@ final class HitRoute {
 	 * The validated path and raw referrer, or null when the hit must be refused.
 	 *
 	 * @param WP_REST_Request $request The request.
-	 * @return array{path:string,referrer:string}|null
+	 * @return array{path:string,referrer:string,kind:string}|null
 	 */
 	private static function fields( WP_REST_Request $request ): ?array {
 		$body = $request->get_json_params();
 		$body = is_array( $body ) ? $body : array();
+		$kind = Kind::from( $body['k'] ?? null );
 		$path = Validator::path( $body['p'] ?? null );
 		$ref  = Validator::referrer( $body['r'] ?? null );
-		if ( null === $path || null === $ref ) {
+		if ( null === $kind || null === $ref || ( null === $path && ! self::may_omit_path( $kind, $body ) ) ) {
 			return null;
 		}
 		return array(
-			'path'     => $path,
+			'path'     => Kind::SEARCH === $kind ? '' : (string) $path, // A search path is checked, then discarded.
 			'referrer' => $ref,
+			'kind'     => $kind,
 		);
+	}
+
+	/**
+	 * Only a search hit may leave `p` out; one that sends it must still send a valid one.
+	 *
+	 * @param string              $kind Kind.
+	 * @param array<string,mixed> $body Decoded body.
+	 */
+	private static function may_omit_path( string $kind, array $body ): bool {
+		return Kind::SEARCH === $kind && ! array_key_exists( 'p', $body );
 	}
 }
