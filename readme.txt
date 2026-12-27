@@ -23,7 +23,7 @@ It never stores an IP address, a user agent, a cookie, a full referrer address, 
 
 It counts on pages served from a page cache, because the counting code is inline and posts to your own site.
 
-The Analytics screen is free and shows views per day as a chart and a table, top pages, top referrers, a date range, totals, and the status of counting. You can export the pages and referrers for a chosen range as CSV, clear all data, and set how long to keep data.
+The Analytics screen is free and shows views per day as a chart and a table, top pages, top referrers, a date range, totals, and the status of counting. You can export the pages, referrers and (once the not-found counts have been on) pages not found for a chosen range as CSV, clear all data, and set how long to keep data.
 
 What it does not count:
 
@@ -87,4 +87,5 @@ Performant Private Analytics connects to no outside service and sends nothing of
 * Readme: what is counted and stored, what is not, and the status messages explained.
 * Privacy: suggested text for the site's privacy policy, shown in Settings → Privacy → Policy Guide. It says what is counted, that no cookies are set, no IP address is stored and nothing is sent off the site.
 * CSV export: a read that fails part way now ends the file with a `# Export incomplete` line. Large-fixture test runs on PHP 8.0 and 8.1.
+* CSV export: a third file, pages not found (`date,path,views`), on the Tools tab once the 404 and search-result counts have been on. The (search) count is not in it.
 * WooCommerce: declared compatible with order tables (HPOS) and the cart and checkout blocks. No order data is read.
