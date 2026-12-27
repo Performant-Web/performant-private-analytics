@@ -45,9 +45,11 @@ test.describe( 'Org pain suite: lifecycle', () => {
 		expect( leftovers(), 'only the kept tables and settings' ).toEqual(
 			[
 				'option:perfanalytics_count_logged_in',
+				'option:perfanalytics_count_other',
 				'option:perfanalytics_db_version',
 				'option:perfanalytics_keep_data',
 				'option:perfanalytics_retention_months',
+				`table:${ prefix }perfanalytics_notfound_days`,
 				`table:${ prefix }perfanalytics_page_days`,
 				`table:${ prefix }perfanalytics_paths`,
 				`table:${ prefix }perfanalytics_referrer_days`,
