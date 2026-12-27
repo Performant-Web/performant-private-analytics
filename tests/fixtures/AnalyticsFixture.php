@@ -216,4 +216,56 @@ class AnalyticsFixture {
 			++$id;
 		}
 	}
+
+	/**
+	 * A few not-found paths and (search) rows over the last 30 days. Adds to the tables; does not empty them.
+	 *
+	 * @return int Rows added.
+	 */
+	public static function seed_notfound_small(): int {
+		$yesterday = new DateTimeImmutable( 'yesterday', wp_timezone() );
+		$data      = array();
+		$weights   = array(
+			'(search)'         => 2,
+			'/old-page/'       => 3,
+			'/missing/'        => 2,
+			'/caf%C3%A9-gone/' => 1,
+		);
+		foreach ( $weights as $path => $views ) {
+			for ( $d = 0; $d < 30; $d++ ) {
+				$data[ $path ][ $yesterday->modify( "-{$d} days" )->format( 'Y-m-d' ) ] = $views;
+			}
+		}
+		self::insert_notfound( $data, 800001 );
+		return 4 * 30;
+	}
+
+	/**
+	 * Not-found rows, spread over the last 30 days, with distinct paths. Adds to the tables; does not empty them.
+	 *
+	 * @param int $rows Row count, 100,000 for the cap.
+	 */
+	public static function seed_notfound_large( int $rows = 100000 ): void {
+		global $wpdb;
+		$names     = Tables::names();
+		$yesterday = new DateTimeImmutable( 'yesterday', wp_timezone() );
+		$days      = array();
+		for ( $d = 0; $d < 30; $d++ ) {
+			$days[] = $yesterday->modify( "-{$d} days" )->format( 'Y-m-d' );
+		}
+		$paths = array();
+		$data  = array();
+		$ids   = max( 1, (int) min( 5000, $rows ) );
+		for ( $i = 0; $i < $ids; $i++ ) {
+			$paths[] = $wpdb->prepare( '(%d,%s)', 900000 + $i, "/gone-{$i}/" );
+		}
+		self::insert( $names['paths'], 'id,path', $paths );
+		// Row i: day i % 30, path (i / 30) + day * 7 mod ids; distinct while rows <= 30 * ids.
+		for ( $i = 0; $i < $rows; $i++ ) {
+			$day    = $i % 30;
+			$slot   = intdiv( $i, 30 );
+			$data[] = sprintf( "('%s',%d,%d)", $days[ $day ], 900000 + ( ( $slot + $day * 7 ) % $ids ), 1 + $i % 9 );
+		}
+		self::insert( $names['notfound_days'], 'day,path_id,views', $data );
+	}
 }

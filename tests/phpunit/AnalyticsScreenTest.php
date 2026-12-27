@@ -151,6 +151,86 @@ class AnalyticsScreenTest extends WP_UnitTestCase {
 		$this->assertGreaterThan( 0, $count );
 	}
 
+	public function test_notfound_is_hidden_when_off_and_empty(): void {
+		AnalyticsFixture::seed_small();
+		$html = $this->render( '30d' );
+		$this->assertStringNotContainsString( 'Not found', $html );
+		$this->assertStringNotContainsString( 'Searches:', $html );
+	}
+
+	public function test_notfound_list_and_searches_with_the_setting_on(): void {
+		update_option( 'perfanalytics_count_other', '1' );
+		AnalyticsFixture::seed_small();
+		AnalyticsFixture::seed_notfound_small();
+		$html = $this->render( '30d' );
+		$this->assertStringContainsString( '<caption>Not found</caption>', $html );
+		$this->assertStringContainsString( '/old-page/', $html );
+		$this->assertLessThan( strpos( $html, '/missing/' ), strpos( $html, '/old-page/' ) );
+		$this->assertStringNotContainsString( '(search)', $html );
+		$to     = ( new \DateTimeImmutable( 'today', wp_timezone() ) )->format( 'Y-m-d' );
+		$from   = ( new \DateTimeImmutable( '29 days ago', wp_timezone() ) )->format( 'Y-m-d' );
+		$expect = ( new Query() )->searches( $from, $to );
+		$this->assertGreaterThan( 0, $expect );
+		$this->assertStringContainsString( 'Searches: ' . number_format_i18n( $expect ), $html );
+		delete_option( 'perfanalytics_count_other' );
+	}
+
+	public function test_notfound_views_alone_leave_the_empty_state(): void {
+		AnalyticsFixture::seed_notfound_small();
+		$html = $this->render( '30d' );
+		$this->assertStringNotContainsString( 'Counting has started.', $html );
+		$this->assertStringContainsString( '/old-page/', $html );
+	}
+
+	public function test_notfound_is_still_shown_after_the_setting_is_turned_off(): void {
+		AnalyticsFixture::seed_small();
+		AnalyticsFixture::seed_notfound_small();
+		$this->assertStringContainsString( '<caption>Not found</caption>', $this->render( '30d' ) );
+	}
+
+	public function test_notfound_empty_state_links_to_settings(): void {
+		update_option( 'perfanalytics_count_other', '1' );
+		AnalyticsFixture::seed_small();
+		$html = $this->render( '30d' );
+		$this->assertStringContainsString( 'No pages not found were counted in this range.', $html );
+		$this->assertStringContainsString( 'tab=settings', $html );
+		$this->assertStringContainsString( 'Searches: 0', $html );
+		delete_option( 'perfanalytics_count_other' );
+	}
+
+	public function test_overview_with_notfound_runs_at_most_nine_queries_and_every_one_uses_an_index(): void {
+		global $wpdb;
+		update_option( 'perfanalytics_count_other', '1' );
+		AnalyticsFixture::seed_large( AnalyticsFixture::default_scale() );
+		AnalyticsFixture::seed_notfound_large();
+		$queries = array();
+		$tables  = array_values( Tables::names() );
+		$filter  = function ( $sql ) use ( &$queries, $tables ) {
+			if ( false !== stripos( $sql, 'information_schema' ) || array_filter( $tables, fn( $t ) => false !== strpos( $sql, $t ) ) ) {
+				$queries[] = $sql;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $filter );
+		$html = $this->render( '30d' );
+		remove_filter( 'query', $filter );
+		delete_option( 'perfanalytics_count_other' );
+		$this->assertStringContainsString( '<caption>Not found</caption>', $html );
+		$this->assertLessThanOrEqual( 9, count( $queries ) );
+		foreach ( $queries as $sql ) {
+			if ( 0 !== stripos( ltrim( $sql ), 'SELECT' ) || false !== stripos( $sql, 'information_schema' ) || false !== stripos( $sql, 'SHOW ' ) ) {
+				continue;
+			}
+			$plan = $wpdb->get_results( 'EXPLAIN ' . $sql, ARRAY_A ); // phpcs:ignore WordPress.DB
+			foreach ( $plan as $row ) {
+				if ( 1 === preg_match( '/no matching row|impossible/i', (string) ( $row['Extra'] ?? '' ) ) ) {
+					continue; // A constant lookup that found nothing, such as "(search)" on a site with none.
+				}
+				$this->assertNotEmpty( $row['key'] ?? null, 'No index for: ' . $sql );
+			}
+		}
+	}
+
 	public function test_stylesheet_only_on_this_screen(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		AnalyticsScreen::add_menu();
