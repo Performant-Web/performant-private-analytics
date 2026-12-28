@@ -65,6 +65,19 @@ class PrinterOtherTest extends WP_UnitTestCase {
 		$this->assertFalse( Printer::should_print() );
 	}
 
+	public function test_preview_on_404_and_search_prints_nothing(): void {
+		update_option( 'perfanalytics_count_other', '1' );
+		update_option( 'perfanalytics_count_logged_in', '1' ); // Isolates the preview check from the logged-in one.
+		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
+		wp_set_current_user( $editor );
+		foreach ( array( '/?p=999999&preview=true', '/?s=secret+term&preview=true' ) as $url ) {
+			$this->go_to( $url );
+			$this->assertSame( 'true', get_query_var( 'preview' ), $url );
+			$this->assertFalse( Printer::should_print(), $url );
+			$this->assertStringNotContainsString( 'perfanalytics-beacon', $this->footer(), $url );
+		}
+	}
+
 	public function test_no_queries(): void {
 		update_option( 'perfanalytics_count_other', '1' );
 		$this->go_to( '/?s=secret+term' );
