@@ -294,4 +294,52 @@ class AnalyticsScreenTest extends WP_UnitTestCase {
 		AnalyticsScreen::enqueue( $hook );
 		$this->assertTrue( wp_script_is( 'perfanalytics-admin', 'enqueued' ) );
 	}
+
+	public function test_notfound_show_more_appears_with_over_twenty_paths_and_page_two_lists_the_rest(): void {
+		$day  = ( new \DateTimeImmutable( 'yesterday', wp_timezone() ) )->format( 'Y-m-d' );
+		$data = array();
+		for ( $i = 0; $i < 21; $i++ ) {
+			// Views fall as $i grows, so the 21st path is last in the list.
+			$data[ sprintf( '/gone-%02d/', $i ) ] = array( $day => 100 - $i );
+		}
+		AnalyticsFixture::insert_notfound( $data, 700001 );
+
+		$first = $this->render( '30d' );
+		$this->assertSame( 20, substr_count( $this->list_html( $first, 'Not found' ), '<tr><td>' ) );
+		$this->assertStringContainsString( '/gone-00/', $first );
+		$this->assertStringNotContainsString( '/gone-20/', $first );
+		$this->assertStringContainsString( 'notfound_page=2', $first );
+
+		$second = $this->render_with(
+			array(
+				'range'         => '30d',
+				'notfound_page' => '2',
+			)
+		);
+		$list   = $this->list_html( $second, 'Not found' );
+		// Page 2 lists the rows before it too, as the Top pages case does: 21 rows, the 21st last.
+		$this->assertSame( 21, substr_count( $list, '<tr><td>' ) );
+		$this->assertStringContainsString( '/gone-20/', $list );
+		$this->assertLessThan( strpos( $list, '/gone-20/' ), strpos( $list, '/gone-00/' ) );
+		$this->assertStringNotContainsString( 'notfound_page=3', $second );
+	}
+
+	public function test_overview_with_notfound_rows_and_setting_off_stays_within_nine_queries(): void {
+		delete_option( 'perfanalytics_count_other' );
+		AnalyticsFixture::seed_large( AnalyticsFixture::default_scale() );
+		AnalyticsFixture::seed_notfound_large();
+		$count  = 0;
+		$tables = array_values( Tables::names() );
+		$filter = function ( $sql ) use ( &$count, $tables ) {
+			if ( false !== stripos( $sql, 'information_schema' ) || array_filter( $tables, fn( $t ) => false !== strpos( $sql, $t ) ) ) {
+				++$count;
+			}
+			return $sql;
+		};
+		add_filter( 'query', $filter );
+		$this->render( '30d' );
+		remove_filter( 'query', $filter );
+		$this->assertGreaterThan( 0, $count );
+		$this->assertLessThanOrEqual( 9, $count, sprintf( 'The Overview ran %d queries with the setting off and not-found rows stored; the budget is 9.', $count ) );
+	}
 }
