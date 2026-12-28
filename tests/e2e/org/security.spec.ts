@@ -3,6 +3,7 @@ import { securityProbe, wpCli } from '../utils/debug-log';
 import { setPluginStatus } from '../utils/main-flow';
 import { submitLoginForm } from '../utils/login';
 import { flushHits } from '../utils/visit';
+import { rowCounts } from '../utils/row-counts';
 
 // Org pain suite, security (QUALITY §3, SPEC §13): every entry point of ours refuses anonymous users,
 // subscribers and requests without a valid nonce, and nothing changes. An empty plugin has none. The
@@ -33,15 +34,6 @@ function bufferLines(): number {
 		throw new Error( `the buffer count is not a number: "${ out }"` );
 	}
 	return lines;
-}
-
-// Rows in each of our tables (four since v0.2, #111), read through WP-CLI, so a refused clear can be shown to change nothing.
-function rowCounts(): string {
-	const out = wpCli( `eval 'global $wpdb; foreach ( Performant\\PrivateAnalytics\\Store\\Tables::names() as $t ) { echo $wpdb->get_var( "SELECT COUNT(*) FROM $t" ), ","; }'` ).trim();
-	if ( ! /^(\d+,){4}$/.test( out ) ) {
-		throw new Error( `the row counts are not numbers: "${ out }"` );
-	}
-	return out;
 }
 
 // A subscriber logged in with its own context; the callback gets their page. The user is deleted after.
@@ -172,7 +164,7 @@ test.describe( 'Org pain suite: our entry points', () => {
 		const url = '/?rest_route=/performant-private-analytics/v1/clear';
 		flushHits(); // Hits buffered by earlier specs would otherwise flush between the two counts.
 		const before = rowCounts();
-		expect( before, 'the fixture is seeded' ).not.toBe( '0,0,0,0,' );
+		expect( Object.values( before ).reduce( ( a, b ) => a + b, 0 ), 'the fixture is seeded' ).toBeGreaterThan( 0 );
 		const anonymous = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		try {
 			expect( ( await anonymous.request.post( url ) ).status(), 'anonymous is a 401' ).toBe( 401 );
@@ -186,7 +178,7 @@ test.describe( 'Org pain suite: our entry points', () => {
 			const refused = await subPage.request.post( url, { headers: { 'X-WP-Nonce': nonce } } );
 			expect( refused.status(), 'a subscriber with a valid nonce is a 403' ).toBe( 403 );
 		} );
-		expect( rowCounts(), 'the refused requests delete nothing' ).toBe( before );
+		expect( rowCounts(), 'the refused requests delete nothing' ).toEqual( before );
 	} );
 
 	test( 'the clear confirm action refuses anonymous users, subscribers and a bad nonce, and deletes nothing', async ( { page, browser, requestUtils } ) => {
@@ -212,7 +204,7 @@ test.describe( 'Org pain suite: our entry points', () => {
 			const refused = await subPage.request.post( url, { form: { action, confirmed: '1', _wpnonce: nonce }, maxRedirects: 0 } );
 			expect( refused.status(), 'a subscriber with a valid nonce is a 403' ).toBe( 403 );
 		} );
-		expect( rowCounts(), 'the refused requests delete nothing' ).toBe( before );
+		expect( rowCounts(), 'the refused requests delete nothing' ).toEqual( before );
 	} );
 
 	test( 'the settings route refuses anonymous users, subscribers and a missing nonce, and changes nothing', async ( { page, browser, requestUtils } ) => {
