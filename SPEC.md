@@ -7,7 +7,7 @@
 | Slug | `performant-private-analytics` (free on WordPress.org: yes, not found on the plugin API 2026-12-25) |
 | Status | approved 2026-12-25 |
 | Category | site-health-performance |
-| Last updated | 2026-12-26 |
+| Last updated | 2026-12-28 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-private-analytics.md` (figures of 2026-12-25) |
 | Prefix | `perfanalytics_` (options, hooks, tables); namespace `Performant\PrivateAnalytics`; REST `performant-private-analytics/v1` |
@@ -113,6 +113,8 @@ On top of STANDARDS.md §1. The category norm (Statify, Koko) is the same or str
 | **v0.2:** Count 404 and search-result pages (off by default; own table, own lists) | **v0.2** |
 | **v0.2:** Network roll-up screen for multisite (totals per site, read only) | **v0.2** |
 
+The 0.1.0 release ships the **v0.2** rows as well (F11 and F12, each off or absent unless its setting is on or the site is multisite). The labels show which rows were planned for v0.2.
+
 **Not doing (v1), and why:**
 - Unique visitors, sessions, bounce rate, time on page: need per-visit or per-person data (§6 rule 1).
 - Countries, devices, browsers: need the IP or user agent kept (§6 rule 1).
@@ -142,12 +144,12 @@ On top of STANDARDS.md §1. The category norm (Statify, Koko) is the same or str
    - [ ] Given a user without the view capability (default `manage_options`), then the menu item is hidden and the REST routes return 403.
    - [ ] Given the chart, then the same numbers are available as a table to keyboard and screen-reader users (WCAG 2.2 AA, STANDARDS §8.5).
 4. **F4. Counting status.**
-   - [ ] Given the last flush ran within 5 minutes, then the status line is green: "Counting. Last updated n minutes ago."
+   - [ ] Given no flush is overdue (the buffer is empty, or the last flush ran less than 15 minutes ago), then the status line is green: "Counting. Last updated n minutes ago." (before the first flush with no views: "Counting. No views yet.").
    - [ ] Given no flush for more than 15 minutes while the buffer is not empty, then the status line is amber, names WP-Cron as the cause and links the fix guide.
    - [ ] Given the buffer reached its cap, then the status line is red: "Counting is paused: the buffer is full because updates have not run", with the fix; new hits are dropped, not stored.
    - [ ] Given the tables are missing or failed to create, then the status line is red with the cause and a "Repair tables" button.
 5. **F5. Export.** Analytics → Export.
-   - [ ] Given a range, when the owner presses "Export CSV", then a CSV downloads with columns `date,path,views` and a second with `date,referrer,views`, UTF-8, one header row, for that range only.
+   - [ ] Given a range, when the owner presses "Export pages (CSV)" or "Export referrers (CSV)", then a CSV downloads with columns `date,path,views` or `date,referrer,views`, UTF-8, one header row, for that range only. Once the 404 and search-result counts have been on, "Export pages not found (CSV)" downloads `date,path,views` from the not-found table; the search count is in no export.
    - [ ] Given a request without the capability or without a valid nonce, then nothing is exported.
    - [ ] Given 1,000,000 page-day rows, then the export streams in batches without running out of memory (large fixture).
    - [ ] Given a read fails part way, then the file ends with a row `# Export incomplete: reading the analytics tables failed. Try again.` (its other cells empty), so an owner never takes a short file for a whole one.
@@ -303,7 +305,7 @@ The caps are our defaults, not measured: 1,000,000 page-day rows is about 1,370 
 - Script optimisers that delay or combine JavaScript: the inline script has an id and `data-no-optimize`/`data-cfasync="false"` style markers where the optimiser documents them; the conflict run checks that a delayed beacon still sends once.
 - Security plugins that block REST for logged-out users: the screen's status line shows "no hits received" and names the cause; the fix guide explains the allow rule.
 - Consent plugins: nothing to consent to (no cookies, no personal data); the beacon is not blocked by default by any of them, which the conflict run checks.
-- Multisite: per site. Each site has its own tables, buffer (in its own uploads folder) and screen. Network activation creates tables per site and on `wp_initialize_site`; `wp_uninitialize_site` removes them (STANDARDS §5.5). No network roll-up in v0.1 (**v0.2:** F12).
+- Multisite: per site. Each site has its own tables, buffer (in its own uploads folder) and screen. Network activation creates tables per site and on `wp_initialize_site`; `wp_uninitialize_site` removes them (STANDARDS §5.5). Network roll-up: F12 (in the 0.1.0 release).
 - Block editor, classic editor, shortcodes, widgets: none used; the beacon is theme-independent and needs `wp_footer`. Themes that don't call `wp_footer` get no beacon; the status line says "no hits received".
 - WooCommerce: product, shop and cart pages are counted like any page; checkout and account pages are counted by path only. HPOS and block checkout declared compatible (no order data touched).
 
@@ -343,10 +345,10 @@ Edge cases to test:  a path with non-ASCII characters (stored as sent, percent-e
 
 ## 14. Install, upgrade, deactivate, uninstall
 
-- **Install:** creates and verifies the three tables (failure shows red on our screen, never a fatal), creates the uploads folder with its guards, schedules the two cron events. Counting starts at once; no setup screen.
+- **Install:** creates and verifies the four tables (failure shows red on our screen, never a fatal), creates the uploads folder with its guards, schedules the two cron events. Counting starts at once; no setup screen.
 - **Upgrade:** versioned, idempotent migrations, tested from every released version (STANDARDS §5.2).
 - **Deactivate:** the beacon stops at once; cron events are removed; data and the unflushed buffer are kept (the buffer is flushed on reactivation).
-- **Uninstall:** removes the three tables, every option, the cron events and the uploads folder, unless "keep data" is ticked (then tables and settings stay, the buffer and events go).
+- **Uninstall:** removes the four tables, every option, the cron events and the uploads folder, unless "keep data" is ticked (then tables and settings stay, the buffer and events go). The options are the six in `Lifecycle::OPTIONS`; the cron events are `perfanalytics_flush` and `perfanalytics_cleanup`.
 
 ## 15. Open questions
 
