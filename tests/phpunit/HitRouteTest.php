@@ -8,6 +8,7 @@
 namespace Performant\PrivateAnalytics\Tests;
 
 use Performant\PrivateAnalytics\Buffer\File;
+use Performant\PrivateAnalytics\Collect\HitRoute;
 use WP_REST_Request;
 use WP_UnitTestCase;
 
@@ -191,9 +192,21 @@ class HitRouteTest extends WP_UnitTestCase {
 			array( '{"p":"/a/","k":"page"}' ),
 			array( '{"p":"/a/","k":1}' ),
 			array( '{"k":"nf"}' ),
-			array( '{"k":"s","p":5}' ),
-			array( '{"k":"s","p":"' . str_repeat( 'a', 1100 ) . '"}' ),
+			'number path, k s'   => array( '{"k":"s","p":5}' ),
+			'path over 255, k s' => array( '{"k":"s","p":"' . str_repeat( 'a', 1100 ) . '"}' ),
 		);
+	}
+
+	/**
+	 * A valid not-found hit padded past the body cap is refused by the cap alone: its path is under 255 characters.
+	 */
+	public function test_a_nf_body_over_the_cap_with_a_valid_path_is_400_and_stores_nothing() {
+		$this->set_other( '1' );
+		$body = '{"p":"/no-such-page/","k":"nf","x":"' . str_repeat( 'x', 1000 ) . '"}';
+		$this->assertGreaterThan( HitRoute::MAX_BODY, strlen( $body ) );
+		$this->assertSame( 400, $this->post( $body )->get_status() );
+		$this->assertSame( 0, ( new File() )->count() );
+		$this->assertSame( '', $this->buffer_text() );
 	}
 
 	public function test_with_the_setting_off_nf_and_s_hits_answer_204_and_store_nothing() {
