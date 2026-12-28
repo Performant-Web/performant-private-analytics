@@ -19,11 +19,15 @@ For each day it stores:
 * the domain of the site that linked to it (the referrer domain), not the full address;
 * the number of views.
 
+If you turn on "Also count 404 and search-result pages", it also stores the path of each page not found and a count of searches. Search terms are never stored. Past the limit of different paths (50,000 pages and 5,000 pages not found), further paths are counted under "(other)" so the totals stay right.
+
 It never stores an IP address, a user agent, a cookie, a full referrer address, a query string or a row for each visit. It sets no cookies, so it is cookieless analytics. It also shows referrers and top pages, so you can see where readers came from.
 
 It counts on pages served from a page cache, because the counting code is inline and posts to your own site.
 
-The Analytics screen is free and shows views per day as a chart and a table, top pages, top referrers, a date range, totals, and the status of counting. You can export the pages, referrers and (once the not-found counts have been on) pages not found for a chosen range as CSV, clear all data, and set how long to keep data.
+The Analytics screen shows views per day as a chart and a table, top pages, top referrers, a date range (last 7 days, last 30 days, last 90 days, last 12 months, or a custom range), totals, and the status of counting. You can export the pages, referrers and (once the not-found counts have been on) pages not found for a chosen range as CSV, clear all data, and set how long to keep data.
+
+On a multisite network, Network Admin → Dashboard → Analytics lists the total views for each site for a chosen range. It shows totals only: no page or referrer of any site.
 
 What it does not count:
 
@@ -37,7 +41,7 @@ What it does not count:
 == Installation ==
 
 1. Upload the plugin or install it from the Plugins screen, then activate it.
-2. Open Analytics in the admin menu. Counting starts on the next public page view.
+2. Open Dashboard → Analytics. Counting starts on the next public page view.
 
 == FAQ ==
 
@@ -47,7 +51,7 @@ If nothing appears after a logged-out visit, a security plugin may be blocking t
 
 = Why have the counts stopped updating? =
 
-The Analytics screen shows this message: "Counts have not been updated for 20 minutes: WP-Cron is not running." WP-Cron runs when someone visits the site. On a quiet site or one with a page cache, it may not run. Make sure WP-Cron runs, or set up a server cron that calls wp-cron.php.
+While views are waiting to be saved and the last update is more than 15 minutes old, the Analytics screen shows a message with the time since then, for example: "Counts have not been updated for 20 minutes: WP-Cron is not running." WP-Cron runs when someone visits the site. On a quiet site or one with a page cache, it may not run. Make sure WP-Cron runs, or set up a server cron that calls wp-cron.php.
 
 The screen can also say "Counting is paused: the buffer is full because updates have not run". This means views are waiting to be saved and the cron has not run to save them. Fix WP-Cron as above; the counts are saved on the next update.
 
@@ -82,10 +86,12 @@ Performant Private Analytics connects to no outside service and sends nothing of
 == Changelog ==
 
 = 0.1.0 =
-* In development. Copy diagnostics on the Tools tab and in Site Health.
-* Settings: "Also count 404 and search-result pages", off by default. Search terms are never stored.
-* Readme: what is counted and stored, what is not, and the status messages explained.
-* Privacy: suggested text for the site's privacy policy, shown in Settings → Privacy → Policy Guide. It says what is counted, that no cookies are set, no IP address is stored and nothing is sent off the site.
-* CSV export: a read that fails part way now ends the file with a `# Export incomplete` line. Large-fixture test runs on PHP 8.0 and 8.1.
-* CSV export: a third file, pages not found (`date,path,views`), on the Tools tab once the 404 and search-result counts have been on. The (search) count is not in it.
+* First release. Counts page views per day and referrer domains per day, with no cookies, no IP addresses stored and nothing sent off the site.
+* Analytics screen: views per day as a chart and a table, top pages, top referrers, date ranges, totals and the counting status, with the messages explained in the FAQ.
+* Count 404 and search-result pages, and count logged-in users: both off by default, in Analytics → Settings. Search terms are never stored.
+* Export pages and referrers as CSV for a chosen range. Once 404 counts are on, also export pages not found. An export that fails part way ends with a "# Export incomplete" line, so a short file is never taken for a whole one.
+* Network Admin roll-up of total views per site on multisite (totals only).
+* Clear all data, and a setting for how long to keep data (1 to 120 months).
+* Copy diagnostics on the Tools tab and in Site Health, for support requests. Nothing is sent anywhere.
+* Privacy: suggested text for your privacy policy, in Settings → Privacy → Policy Guide. It says what is counted, that no cookies are set, that no IP address is stored and that nothing is sent off the site.
 * WooCommerce: declared compatible with order tables (HPOS) and the cart and checkout blocks. No order data is read.
