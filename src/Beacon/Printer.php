@@ -39,6 +39,13 @@ final class Printer {
 	}
 
 	/**
+	 * A preview, including one on a 404 or search URL, where core's is_preview() is false.
+	 */
+	private static function is_preview_request(): bool {
+		return is_preview() || '' !== get_query_var( 'preview' );
+	}
+
+	/**
 	 * Whether this request is a countable public view (SPEC §6, F7).
 	 */
 	public static function should_print(): bool {
@@ -48,7 +55,7 @@ final class Printer {
 			|| is_feed()
 			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )
 			|| wp_doing_ajax()
-			|| is_preview()
+			|| self::is_preview_request()
 			|| is_customize_preview()
 			|| ( ( is_404() || is_search() ) && '1' !== get_option( 'perfanalytics_count_other', '0' ) )
 			|| is_robots()
