@@ -130,6 +130,8 @@ class NetworkRollTest extends WP_UnitTestCase {
 		foreach ( $ours as $q ) {
 			$this->assertStringContainsString( 'SUM(', $q );
 			$plan = $wpdb->get_results( 'EXPLAIN ' . $q, ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// An empty plan would let the loop below pass without checking anything.
+			$this->assertNotEmpty( $plan, 'EXPLAIN returned no plan for: ' . $q );
 			foreach ( (array) $plan as $step ) {
 				$this->assertNotSame( 'ALL', $step['type'] ?? '' );
 			}
