@@ -170,8 +170,8 @@ final class Tools {
 			$suppressed = $wpdb->suppress_errors( true );
 			foreach ( Tables::names() as $name ) {
 				// TRUNCATE needs the DROP privilege some hosts withhold; DELETE does the same job, slower.
-				if ( false === $wpdb->query( "TRUNCATE TABLE {$name}" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-					$ok = false !== $wpdb->query( "DELETE FROM {$name}" ) && $ok; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				if ( false === $wpdb->query( $wpdb->prepare( 'TRUNCATE TABLE %i', $name ) ) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+					$ok = false !== $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $name ) ) && $ok; // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 				}
 			}
 			$wpdb->suppress_errors( $suppressed );

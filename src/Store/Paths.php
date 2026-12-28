@@ -88,7 +88,7 @@ final class Paths {
 		$found = array();
 		foreach ( array_chunk( $paths, 500 ) as $chunk ) {
 			$marks = implode( ', ', array_fill( 0, count( $chunk ), '%s' ) );
-			$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT id, path FROM {$table} WHERE path IN ({$marks})", $chunk ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT id, path FROM %i WHERE path IN ({$marks})", array_merge( array( $table ), $chunk ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			if ( Tables::has_error() ) {
 				return null;
 			}
@@ -108,7 +108,7 @@ final class Paths {
 	 */
 	private function add( string $table, array $fresh ): array {
 		global $wpdb;
-		$stored = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE path <> %s", Kind::SEARCH_LABEL ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$stored = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE path <> %s', $table, Kind::SEARCH_LABEL ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		if ( Tables::has_error() ) {
 			return array();
 		}
@@ -169,7 +169,7 @@ final class Paths {
 		global $wpdb;
 		foreach ( array_chunk( $paths, 500 ) as $chunk ) {
 			$marks = implode( ', ', array_fill( 0, count( $chunk ), '(%s)' ) );
-			$wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$table} (path) VALUES {$marks}", $chunk ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO %i (path) VALUES {$marks}", array_merge( array( $table ), $chunk ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			if ( Tables::has_error() ) {
 				return false;
 			}

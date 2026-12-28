@@ -148,7 +148,7 @@ final class Cleaner {
 	 */
 	private function trim_to_cap( string $table, int $cap, bool $note = true ): bool {
 		global $wpdb;
-		$counts = $wpdb->get_results( "SELECT day, COUNT(*) AS n FROM {$table} GROUP BY day ORDER BY day ASC" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$counts = $wpdb->get_results( $wpdb->prepare( 'SELECT day, COUNT(*) AS n FROM %i GROUP BY day ORDER BY day ASC', $table ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		if ( ! is_array( $counts ) || Tables::has_error() ) {
 			return false;
 		}
@@ -185,8 +185,8 @@ final class Cleaner {
 	private function delete_orphans( array $names ): bool {
 		global $wpdb;
 		Tables::clear_error();
-		$newest_page     = (int) $wpdb->get_var( "SELECT COALESCE(MAX(path_id), 0) FROM {$names['page_days']}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
-		$newest_notfound = (int) $wpdb->get_var( "SELECT COALESCE(MAX(path_id), 0) FROM {$names['notfound_days']}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$newest_page     = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(MAX(path_id), 0) FROM %i', $names['page_days'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$newest_notfound = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(MAX(path_id), 0) FROM %i', $names['notfound_days'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		if ( Tables::has_error() ) {
 			return false;
 		}
