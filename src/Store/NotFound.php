@@ -192,7 +192,9 @@ final class NotFound {
 		$found = array();
 		foreach ( array_chunk( $paths, 500 ) as $chunk ) {
 			$marks = implode( ', ', array_fill( 0, count( $chunk ), '%s' ) );
-			$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT p.id, p.path FROM {$names['paths']} p WHERE p.path IN ({$marks}) AND EXISTS (SELECT 1 FROM {$names['notfound_days']} n WHERE n.path_id = p.id)", $chunk ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			// The placeholder count depends on the chunk, so the sniff cannot count the arguments; they are the table names and the paths.
+			$args = array_merge( array( $names['paths'] ), $chunk, array( $names['notfound_days'] ) );
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.id, p.path FROM %i p WHERE p.path IN ({$marks}) AND EXISTS (SELECT 1 FROM %i n WHERE n.path_id = p.id)", $args ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			if ( Tables::has_error() ) {
 				return null;
 			}
@@ -211,7 +213,7 @@ final class NotFound {
 	private function count_used(): ?int {
 		global $wpdb;
 		$names = Tables::names();
-		$count = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(DISTINCT n.path_id) FROM {$names['notfound_days']} n JOIN {$names['paths']} p ON p.id = n.path_id WHERE p.path NOT IN (%s, %s)", Paths::OTHER, Kind::SEARCH_LABEL ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$count = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(DISTINCT n.path_id) FROM %i n JOIN %i p ON p.id = n.path_id WHERE p.path NOT IN (%s, %s)', $names['notfound_days'], $names['paths'], Paths::OTHER, Kind::SEARCH_LABEL ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		return Tables::has_error() ? null : (int) $count;
 	}
 }

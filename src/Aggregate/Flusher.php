@@ -227,11 +227,15 @@ final class Flusher {
 
 		$suppressed = $wpdb->suppress_errors( true );
 		$wpdb->query( 'START TRANSACTION' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$a   = Tables::upsert_page_days( $page_rows );
-		$b   = $a < 0 ? -1 : Tables::upsert_referrer_days( $ref_rows );
-		$c   = $b < 0 ? -1 : Tables::upsert_notfound_days( $nf_rows );
-		$end = $c < 0 ? 'ROLLBACK' : 'COMMIT';
-		$wpdb->query( $end ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+		$a = Tables::upsert_page_days( $page_rows );
+		$b = $a < 0 ? -1 : Tables::upsert_referrer_days( $ref_rows );
+		$c = $b < 0 ? -1 : Tables::upsert_notfound_days( $nf_rows );
+		// Two literal statements, not a variable: the statement text is visible to review and Plugin Check.
+		if ( $c < 0 ) {
+			$wpdb->query( 'ROLLBACK' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		} else {
+			$wpdb->query( 'COMMIT' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		}
 		$wpdb->suppress_errors( $suppressed );
 		return $c < 0 ? -1 : $a + $b + $c;
 	}
