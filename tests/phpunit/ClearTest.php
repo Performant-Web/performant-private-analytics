@@ -7,6 +7,7 @@
 
 namespace Performant\PrivateAnalytics\Tests;
 
+use Performant\PrivateAnalytics\Admin\Tools;
 use Performant\PrivateAnalytics\Buffer\File;
 use Performant\PrivateAnalytics\Lifecycle;
 use Performant\PrivateAnalytics\Store\Tables;
@@ -120,6 +121,78 @@ class ClearTest extends WP_UnitTestCase {
 		$this->assertSame( 401, $this->post( false )->get_status() );
 		$this->assertSame( $before, $this->counts() );
 		$this->assertSame( 3, $this->buffer->count() );
+	}
+
+	/**
+	 * Rows, buffer files and buffer count: what a refused clear must leave alone.
+	 *
+	 * @return array{0:array<string,int>,1:array<string,string>,2:int}
+	 */
+	private function state(): array {
+		$found = glob( $this->buffer->dir() . '*' );
+		$files = array();
+		foreach ( false === $found ? array() : $found as $file ) {
+			$files[ basename( $file ) ] = (string) md5_file( $file );
+		}
+		return array( $this->counts(), $files, $this->buffer->count() );
+	}
+
+	/**
+	 * Run the no-JavaScript handler and return the status wp_die() refused it with.
+	 *
+	 * @param array<string,string> $post The form fields.
+	 * @throws \RuntimeException Carries the refusal status, which the wp_die() filter throws.
+	 */
+	private function form_refusal_status( array $post ): int {
+		add_filter( 'wp_die_handler', static fn() => static fn( $message, $title, $args ) => throw new \RuntimeException( 'died ' . (int) $args['response'] ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		$_POST = $post;
+		ob_start();
+		try {
+			Tools::handle_post();
+			$this->fail( 'expected a refusal' );
+		} catch ( \RuntimeException $e ) {
+			return (int) substr( $e->getMessage(), strlen( 'died ' ) );
+		} finally {
+			ob_end_clean();
+			$_POST = array();
+		}
+	}
+
+	/**
+	 * The confirmed clear form, with the given nonce (or none).
+	 *
+	 * @param string|null $nonce The nonce, or null to leave it out.
+	 * @return array<string,string>
+	 */
+	private function clear_form( ?string $nonce ): array {
+		$form = array(
+			'action'    => Tools::ACTION,
+			'confirmed' => '1',
+		);
+		if ( null !== $nonce ) {
+			$form['_wpnonce'] = $nonce;
+		}
+		return $form;
+	}
+
+	public function test_form_refuses_an_editor_with_403_and_changes_nothing(): void {
+		$before = $this->state();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( 403, $this->form_refusal_status( $this->clear_form( wp_create_nonce( Tools::NONCE ) ) ) );
+		$this->assertSame( $before, $this->state() );
+	}
+
+	public function test_form_refuses_an_administrator_with_no_nonce_and_changes_nothing(): void {
+		$before = $this->state();
+		$this->assertSame( 403, $this->form_refusal_status( $this->clear_form( null ) ) );
+		$this->assertSame( $before, $this->state() );
+	}
+
+	public function test_form_refuses_an_administrator_with_a_wrong_nonce_and_changes_nothing(): void {
+		$before = $this->state();
+		// A real nonce, but minted for another form: it must not unlock this one.
+		$this->assertSame( 403, $this->form_refusal_status( $this->clear_form( wp_create_nonce( Tools::SETTINGS_ACTION ) ) ) );
+		$this->assertSame( $before, $this->state() );
 	}
 
 	public function test_a_database_error_is_a_500(): void {
