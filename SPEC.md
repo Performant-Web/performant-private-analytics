@@ -177,7 +177,7 @@ The 0.1.0 release ships the **v0.2** rows as well (F11 and F12, each off or abse
 **v0.2 flows.** Everything above stays as written. Where F11 or F12 differs from a v0.1 line, it says so and applies only when its setting is on.
 
 11. **F11. 404 and search pages (v0.2).** Settings → "Also count 404 and search-result pages" (`perfanalytics_count_other`, off by default). Replaces the "404 page or search-results page" clause of F7 only when on; every other F7 exclusion (admin, login, feeds, previews, logged-in) still holds.
-    - [ ] Given the setting off, then F7 is unchanged: no beacon on a 404 or search page, and the Overview has no "Not found" or "Searches" list.
+    - [ ] Given the setting off, then F7 is unchanged: no beacon on a 404 or search page, and no new "Not found" or "Searches" rows are collected. Rows already stored stay and are still shown; the owner can delete them.
     - [ ] Given the setting on and a logged-out visitor opens `/no-such-page/?x=1#a`, then the beacon is printed with kind `nf` and the stored path is `/no-such-page/`: no query string, no fragment. The row goes to the not-found table, never to the page-day table.
     - [ ] Given a search-results page for `/?s=secret+term`, then the beacon sends kind `s` and no path; the row stored is (today, `(search)`) and the search term is stored nowhere, not even in memory beyond the request.
     - [ ] Given 5,000 distinct not-found paths already stored, when a new one arrives, then it counts under `(other)`.
