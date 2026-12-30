@@ -1,4 +1,5 @@
 === Performant Private Analytics ===
+Contributors: performantweb
 Tags: analytics, statistics, privacy, page views, google analytics alternative
 Requires at least: 6.8
 Tested up to: 7.2
