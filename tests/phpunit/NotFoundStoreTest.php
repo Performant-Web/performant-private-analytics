@@ -29,6 +29,10 @@ class NotFoundStoreTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		$this->drop_all();
+		// The real DDL in set_up() commits the transaction, so nothing here is rolled back: put the
+		// option a test turns on back to its default, or a later class sees it (the WordPress 6.8 test
+		// library does not restore options between classes; newer ones do).
+		update_option( 'perfanalytics_count_other', '0' );
 		parent::tear_down();
 	}
 

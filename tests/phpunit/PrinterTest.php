@@ -25,6 +25,7 @@ class PrinterTest extends WP_UnitTestCase {
 		parent::set_up();
 		$this->post_id = self::factory()->post->create( array( 'post_title' => 'Hello' ) );
 		update_option( 'perfanalytics_count_logged_in', '0' );
+		update_option( 'perfanalytics_count_other', '0' ); // Excluded pages below rely on the default, whatever an earlier class committed.
 	}
 
 	private function footer( bool $core_hooks = true ): string {
